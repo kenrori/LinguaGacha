@@ -27,8 +27,6 @@ import { AppSettingService } from "../app/app-setting-service";
 import { ProjectCache } from "../cache/project-cache";
 import { ProjectDatabase } from "../database/database-operations";
 import { BatchTranslationRunner } from "../batch-translation/core/batch-translation-runner";
-import { PlanningWorkerPool } from "../batch-translation/planning/planning-worker-pool";
-import { TranslationPlanner } from "../batch-translation/planning/translation-planner";
 import { BatchTranslationProjectStore } from "../batch-translation/batch-translation-project-store";
 import { BatchTranslationService } from "../batch-translation/batch-translation-service";
 import { TranslationWorkerPool } from "../batch-translation/work-unit/translation-worker-pool";
@@ -61,6 +59,7 @@ import { QualityStatisticsService } from "../quality/quality-statistics-service"
 import { ComputeWorkerClient } from "../worker/compute-worker-client";
 import type { BackendWorkerExecution } from "../worker/worker-execution";
 import { read_json_record, type JsonRecord } from "../../domain/json";
+import { parse_project_language_patch } from "../../domain/project-settings";
 import { is_same_section_revisions, PROJECT_CHANGE_EVENT_TOPIC } from "../../shared/project-event";
 import { MODEL_CATALOG_UPDATED_EVENT_TOPIC } from "../../shared/model-catalog";
 import {
@@ -139,7 +138,6 @@ export class BackendServices<Agent extends ProjectAgentLifecycle = ProjectAgentL
   public readonly modelProviders: ModelProviderCatalog;
   private readonly game_directory_operations: GameDirectoryOperations;
   private readonly work_unit_worker_pool: TranslationWorkerPool;
-  private readonly planning_worker_pool: PlanningWorkerPool;
   private readonly llm_client: LLMClient;
   private runtime_revision = 0;
 
@@ -201,7 +199,6 @@ export class BackendServices<Agent extends ProjectAgentLifecycle = ProjectAgentL
       builtinRoot: paths.get_builtin_root(),
       execution: workerExecution,
     });
-    this.planning_worker_pool = new PlanningWorkerPool({ execution: workerExecution });
     this.lifecycle = new ProjectLifecycleService(
       this.game_directory_operations,
       database,
@@ -270,7 +267,7 @@ export class BackendServices<Agent extends ProjectAgentLifecycle = ProjectAgentL
     });
   }
 
-  /** 复用关闭流程。回收失败时记录日志，目标工程仍可使用。 */
+  /** 复用关闭流程；仅在前端确认草稿为空后传入目标 ID，回收失败只记日志，不影响已打开工程。 */
   private async discard_untouched_temporary(
     id: string | undefined,
     opened_id: string,
@@ -313,17 +310,22 @@ export class BackendServices<Agent extends ProjectAgentLifecycle = ProjectAgentL
     });
   }
 
-  /** 全局只保留一个未命名工程；重复入口直接复用当前打开周期。 */
+  /** 全局只保留一个未命名工程。复用时只应用传入的语言，保留原回收基线。 */
   public async create_temporary_project(body: JsonRecord): Promise<JsonRecord> {
     return this.globalGate.run_lifecycle(async (signal) => {
+      const languages = body["languages"] ?? {};
       const existing = this.projects
         .values()
         .find((project) => project.temporary_baseline !== undefined);
-      if (existing !== undefined) return this.project_session_receipt(existing);
-      const created = await this.lifecycle.create_temporary_project_commit(
-        body["languages"] ?? {},
-        signal,
-      );
+      if (existing !== undefined) {
+        // 创建入口只接受语言，不能透传设置更新接口允许的预过滤开关。
+        const patch = parse_project_language_patch(languages);
+        if (Object.keys(patch).length > 0) {
+          await existing.content.update_project_settings(patch);
+        }
+        return this.project_session_receipt(existing);
+      }
+      const created = await this.lifecycle.create_temporary_project_commit(languages, signal);
       const project = await this.install_project(
         default_native_fs.real_path(created.path),
         created.snapshot,
@@ -642,7 +644,6 @@ export class BackendServices<Agent extends ProjectAgentLifecycle = ProjectAgentL
       taskStore: new BatchTranslationProjectStore(project_path, cache, writes),
       taskRuntime: tasks,
       executorClient: this.work_unit_worker_pool,
-      taskPlanner: new TranslationPlanner({ planningWorkerPool: this.planning_worker_pool }),
     });
     const batchTranslation = new BatchTranslationService(
       runner,
@@ -844,7 +845,6 @@ export class BackendServices<Agent extends ProjectAgentLifecycle = ProjectAgentL
     this.request_pool.dispose();
     const worker_results = await Promise.allSettled([
       this.work_unit_worker_pool.dispose(),
-      this.planning_worker_pool.dispose(),
       this.compute_worker_client.dispose(),
       this.game_prepare_worker.dispose(),
     ]);

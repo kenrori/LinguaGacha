@@ -18,15 +18,22 @@ export const vi_vn_model_page = {
   },
   title: "Quản lý mô hình",
   category: {
-    search: { description: "Nhà cung cấp tìm kiếm web có sẵn" },
-    llm_preset: {
-      description: "Nhà cung cấp mô hình chuyên dụng có sẵn trong ứng dụng",
+    search: {
+      description:
+        "Nhà cung cấp tìm kiếm web có sẵn, trao cho AGENT khả năng tìm kiếm thông tin trên mạng",
     },
-    llm_user: { description: "Nhà cung cấp mô hình đa dụng do bạn quản lý" },
+    llm_preset: {
+      description:
+        "Nhà cung cấp mô hình chuyên dụng có sẵn trong ứng dụng, có thể dùng làm {USAGES}",
+    },
+    llm_user: {
+      description: "Nhà cung cấp mô hình đa dụng do bạn quản lý, có thể dùng làm {USAGES}",
+    },
   },
   action: {
     open_download_page: "Mở trang tải xuống",
     settings: "Cài đặt",
+    docs: "Tài liệu",
     reset: "Đặt lại",
     delete: "Xóa",
     delete_model: "Xóa mô hình",
@@ -75,7 +82,6 @@ export const vi_vn_model_page = {
     test_failed: "Kiểm tra mô hình thất bại. Hãy thử lại sau …",
   },
   fields: {
-    docs: { title: "Tài liệu chính thức" },
     protocol: {
       title: "Giao thức API",
       description: "Giao thức gửi yêu cầu mà nhà cung cấp này dùng",
@@ -112,17 +118,17 @@ export const vi_vn_model_page = {
     api_url: {
       title: "Địa chỉ API",
       description: "Địa chỉ yêu cầu {URL}",
-      placeholder: "Hãy nhập địa chỉ API …",
+      placeholder: "Nhập địa chỉ API …",
     },
     api_key: {
       title: "Khóa API",
       description: "Nhập khóa API của nhà cung cấp này",
-      placeholder: "Hãy nhập khóa API …",
+      placeholder: "Nhập khóa API …",
     },
     model_id: {
-      title: "Mã định danh mô hình",
-      description: "Mã định danh mô hình gửi tới nhà cung cấp",
-      placeholder: "Hãy nhập mã định danh mô hình …",
+      title: "ID mô hình",
+      description: "ID mô hình từ xa gửi tới nhà cung cấp",
+      placeholder: "Nhập ID mô hình …",
     },
     thinking: {
       title: "Mức suy nghĩ",

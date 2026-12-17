@@ -1,7 +1,7 @@
 import { Type, type Static } from "typebox";
 import { Compile } from "typebox/compile";
 import { JSON_VALUE_SCHEMA } from "./json-schema";
-import { read_json_record, read_json_integer } from "./json";
+import { read_json_record, read_json_integer, read_json_string } from "./json";
 
 import {
   ITEM_FILE_TYPES,
@@ -12,18 +12,21 @@ import {
 } from "./item-kinds";
 export * from "./item-kinds";
 
-const ITEM_NAME_SCHEMA = Type.Union([Type.String(), Type.Null()]);
+const ITEM_NAME_SCHEMA = Type.Union([Type.String(), Type.Null()]); // 说话人姓名，无姓名时为 `null`。
 /** 条目形状共用业务字段，身份和行号由各自边界补充。 */
 const ITEM_BUSINESS_SCHEMA = Type.Object({
   src: Type.String(), // 正文原文。
   dst: Type.String(), // 正文译文，空字符串在生成时结合状态和格式处理。
-  name_src: ITEM_NAME_SCHEMA, // 角色姓名原文。
-  name_dst: ITEM_NAME_SCHEMA, // 角色姓名译文。
+  name_src: ITEM_NAME_SCHEMA, // 仅承载参与翻译的当前姓名原文，格式附加信息留在源资产。
+  name_dst: ITEM_NAME_SCHEMA, // 仅承载参与翻译的当前姓名译文，避免格式结构进入翻译、校对与继承。
   extra_field: JSON_VALUE_SCHEMA, // 随条目持久化的格式私有扩展数据。
   tag: Type.String(), // 格式标签或资产内部定位信息。
   file_type: Type.Enum(ITEM_FILE_TYPES), // 解析来源格式，决定导出处理器。
   file_path: Type.String(), // 工程内相对路径，对应原始资产。
-  status: Type.Enum(ITEM_STATUSES), // 条目处理状态，用于统计和译文生成。
+  status: Type.Enum(ITEM_STATUSES, {
+    description:
+      "`NONE` 待翻译、`PROCESSED` 已完成、`EXCLUDED` 人工排除、`RULE_SKIPPED` 规则跳过、`LANGUAGE_SKIPPED` 语言预过滤跳过。",
+  }),
 });
 /** 格式解析尚未分配身份，迁移也可使用临时身份。 */
 const ITEM_SCHEMA = Type.Object({
@@ -31,11 +34,13 @@ const ITEM_SCHEMA = Type.Object({
   ...ITEM_BUSINESS_SCHEMA.properties,
   row: Type.Integer(), // 格式处理器提供的条目位置，用于排序和写回。
 });
+/** 已持久化条目的存储结构，主键与位置字段使用 `id` / `row`。 */
 const PROJECT_ITEM_PERSISTENT_SCHEMA = Type.Object({
   ...ITEM_BUSINESS_SCHEMA.properties,
   id: Type.Integer({ minimum: 1 }), // 已持久化条目的数据库主键。
   row: ITEM_SCHEMA.properties.row, // 持久定位字段，保留格式处理器的位置语义。
 });
+/** 公开 API 与前端消费的条目结构，主键与位置字段使用 `item_id` / `row_number`。 */
 export const PROJECT_ITEM_PUBLIC_SCHEMA = Type.Object({
   ...ITEM_BUSINESS_SCHEMA.properties,
   item_id: PROJECT_ITEM_PERSISTENT_SCHEMA.properties.id, // 公开条目主键，对应存储字段 `id`。
@@ -51,7 +56,12 @@ export const PROJECT_ITEM_MANUAL_UPDATE_SCHEMA = Type.Object(
   {
     dst: Type.Optional(ITEM_BUSINESS_SCHEMA.properties.dst), // 人工确认的正文译文，允许空字符串。
     name_dst: Type.Optional(Type.String()), // 当前姓名的人工译文。
-    status: Type.Optional(Type.Enum(ITEM_MANUAL_STATUSES)), // 显式人工状态，优先于内容修改的默认完成状态。
+    status: Type.Optional(
+      Type.Enum(ITEM_MANUAL_STATUSES, {
+        description:
+          "显式人工状态（`NONE` 待翻译、`PROCESSED` 已完成、`EXCLUDED` 人工排除），优先于译文变化触发的默认完成状态。",
+      }),
+    ),
   },
   { additionalProperties: false, minProperties: 1 },
 );
@@ -61,6 +71,7 @@ export type ProjectItemPublicRecord = Static<typeof PROJECT_ITEM_PUBLIC_SCHEMA>;
 export type ProjectItemPersistentRecord = Static<typeof PROJECT_ITEM_PERSISTENT_SCHEMA>;
 
 const PROJECT_ITEM_PUBLIC_VALIDATOR = Compile(PROJECT_ITEM_PUBLIC_SCHEMA); // 复用编译结果，避免逐条解释格式私有数据。
+/** 缺省条目的字段基线，供解析与历史 JSON 补全。 */
 const DEFAULT_ITEM: Omit<Item, "id"> = {
   src: "",
   dst: "",
@@ -76,19 +87,19 @@ const DEFAULT_ITEM: Omit<Item, "id"> = {
 /** 格式输入与历史 JSON 在此补齐字段，已收窄的内部条目直接传递。 */
 export function create_item(payload: unknown = {}): Item {
   const record = read_json_record(payload);
-  const src = String(record["src"] ?? DEFAULT_ITEM.src);
+  const src = read_json_string(record["src"], DEFAULT_ITEM.src);
   const file_type = normalize_item_file_type(record["file_type"]);
   return {
     ...(record["id"] === undefined ? {} : { id: read_json_integer(record["id"], 0) }),
     src,
-    dst: String(record["dst"] ?? DEFAULT_ITEM.dst),
+    dst: read_json_string(record["dst"], DEFAULT_ITEM.dst),
     name_src: typeof record["name_src"] === "string" ? record["name_src"] : null,
     name_dst: typeof record["name_dst"] === "string" ? record["name_dst"] : null,
     extra_field: record["extra_field"] ?? DEFAULT_ITEM.extra_field,
-    tag: String(record["tag"] ?? DEFAULT_ITEM.tag),
+    tag: read_json_string(record["tag"], DEFAULT_ITEM.tag),
     row: read_json_integer(record["row"] ?? record["row_number"], DEFAULT_ITEM.row),
     file_type,
-    file_path: String(record["file_path"] ?? DEFAULT_ITEM.file_path),
+    file_path: read_json_string(record["file_path"], DEFAULT_ITEM.file_path),
     status: normalize_item_status(record["status"]),
   };
 }
@@ -140,10 +151,7 @@ export function normalize_project_item_public_record(
   return PROJECT_ITEM_PUBLIC_VALIDATOR.Check(public_record) ? public_record : null;
 }
 
-// 全量写库入口统一把公开 DTO 转回持久字段，避免页面层手写 id/row 映射
-/**
- * 按公开 item 主键稳定排序并转换成数据库字段。
- */
+/** 全量写库入口按主键稳定排序并将公开 DTO 转回持久字段，避免页面层手写 `id`/`row` 映射。 */
 export function build_project_item_persistent_records(
   items: Record<string, ProjectItemPublicRecord>,
 ): ProjectItemPersistentRecord[] {

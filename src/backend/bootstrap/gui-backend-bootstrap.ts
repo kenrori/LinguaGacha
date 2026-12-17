@@ -52,6 +52,7 @@ export interface GuiBackendBootstrapStartResult {
 export class GuiBackendBootstrap {
   private state: GuiBackendBootstrapState = "idle";
   private resources: BackendResources | null = null;
+  private directories: AgentWorkspaceDirectories | null = null; // 关闭时等待后台工作区回收收尾。
   private services: BackendServices<AgentService> | null = null;
   private event_stream: ApiStreamHub | null = null;
   private execution: AgentExecutionRuntime | null = null; // Agent 停止后统一释放共享执行资源。
@@ -119,6 +120,7 @@ export class GuiBackendBootstrap {
             error,
           }),
       );
+      this.directories = directories;
       await clear_stale_temporary_projects(resources);
       const event_stream = new ApiStreamHub();
       this.event_stream = event_stream;
@@ -148,9 +150,19 @@ export class GuiBackendBootstrap {
         proxyResolver: this.options.proxyResolver,
       });
       this.execution = execution;
+      const skills = new AgentSkillsService(
+        resources.paths,
+        resources.settings,
+        resources.logManager,
+        services.globalGate,
+      );
       const runner = new AgentWorkspaceRunner({
         execution,
         paths: resources.paths,
+        getSkillDirectories: () =>
+          Object.fromEntries(
+            skills.get_current().map((skill) => [skill.name, path.dirname(skill.filePath)]),
+          ),
       });
       const package_sources = new AgentPackageSources({
         t: t_main_log,
@@ -158,12 +170,6 @@ export class GuiBackendBootstrap {
       });
       this.package_sources = package_sources;
       const protectedChatIds = new Set<string>();
-      const skills = new AgentSkillsService(
-        resources.paths,
-        resources.settings,
-        resources.logManager,
-        services.globalGate,
-      );
       const agent_resources = load_agent_resources(resources.paths);
       await skills.refresh();
       services.openAgent = (project) =>
@@ -289,6 +295,10 @@ export class GuiBackendBootstrap {
     await collect_failure(failures, async () => await services?.dispose(drained));
     await drained;
     this.resources?.settings.set_stream_publisher(null);
+
+    const directories = this.directories;
+    this.directories = null;
+    await collect_failure(failures, async () => await directories?.drain_prune());
 
     const execution = this.execution;
     this.execution = null;

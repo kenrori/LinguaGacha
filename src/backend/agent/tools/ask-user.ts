@@ -11,17 +11,9 @@ import {
   type AgentQuestionOption,
 } from "../../../shared/agent";
 import { define_agent_tool, agent_tool_result, AgentToolError } from "../tool-definition";
-import type { AgentQuestionResult } from "../agent-decision";
+import type { AgentQuestionCoordinator } from "../agent-question";
 
-/** ask_user 与宿主决策协调器之间的窄等待端口。 */
-export type AgentQuestionPort = {
-  wait_for_answer: (
-    tool_call_id: string,
-    question: AgentQuestion,
-    signal: AbortSignal | undefined,
-  ) => Promise<AgentQuestionResult>;
-};
-
+/** `ask_user` 工具参数 Schema，限制单题文本长度与 1–3 个选项。 */
 const ASK_USER_PARAMETERS = Type.Object(
   {
     prompt: Type.String({
@@ -39,7 +31,7 @@ const ASK_USER_PARAMETERS = Type.Object(
     options: Type.Array(
       Type.Object(
         {
-          id: Type.String({ minLength: 1, description: "当前问题内唯一的选项标识。" }),
+          id: Type.String({ minLength: 1 }),
           label: Type.String({
             minLength: 1,
             maxLength: AGENT_QUESTION_LABEL_LIMIT,
@@ -83,37 +75,24 @@ function normalize_question(params: Static<typeof ASK_USER_PARAMETERS>): AgentQu
   };
 }
 
-/** ask_user 把阻塞性决定交给宿主 UI，并将一次性结果返回当前工具轮次。 */
-export function create_agent_ask_user_tool(question: AgentQuestionPort): ToolRegistration {
+/** `ask_user` 等待用户回答后恢复当前工具轮次。 */
+export function create_agent_ask_user_tool(
+  question: Pick<AgentQuestionCoordinator, "wait_for_answer">,
+): ToolRegistration {
   return define_agent_tool({
     name: "ask_user",
     description: [
-      "需要用户确定范围、处理策略或偏好时使用。问题应适合用简短选项表达。",
+      "需要用户用 1–3 个简短选项确定范围、处理策略或偏好时使用。",
       "",
-      "### 用户选择",
-      "",
-      "- 用户可以选择预设选项、输入自定义内容或取消。",
-      "- 倒计时结束时默认采用第一项。",
-      "",
-      "### 结果处理",
-      "",
-      "|`outcome`|处理|",
-      "|---|---|",
-      "|`selected`|按 `optionId` 对应的选项执行|",
-      "|`custom`|把 `text` 作为新的用户要求处理|",
-      "|`cancelled`|暂停依赖该决定的动作，等待用户后续输入|",
+      "- 用户可选择预设选项、输入自定义内容或取消；倒计时结束时默认采用第 1 项（按推荐顺序排列 `options`）。",
+      "- 回执 `outcome` 为 `selected`（含 `optionId`）、`custom`（含 `text`）或 `cancelled`；为 `cancelled` 时暂停依赖该决定的动作，等待用户后续输入。",
     ].join("\n"),
     executionMode: "sequential",
     parameters: ASK_USER_PARAMETERS,
     execute: async (params, api, context) => {
-      const tool_call_id = api.callId;
-      const signal = context.abortSignal;
-      const result = await question.wait_for_answer(
-        tool_call_id,
-        normalize_question(params),
-        signal,
+      return agent_tool_result(
+        await question.wait_for_answer(api.callId, normalize_question(params), context.abortSignal),
       );
-      return agent_tool_result(result);
     },
   });
 }

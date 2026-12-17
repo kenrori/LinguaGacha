@@ -93,27 +93,7 @@ export const en_us_agent_page = {
     cache_hit_rate: "Cache hit rate",
     context_window: "Context window",
   },
-  approval: {
-    manual: "Manual approval",
-    auto: "Automatic approval",
-    manual_short: "Manual",
-    auto_short: "Auto",
-    tooltip: "Write permission approval mode",
-    title: "Writing project data",
-    summary: {
-      files: "{count} files",
-      items: "Entry data: {count} entries",
-      glossary: "{count} glossary rules",
-      text_preserve: "{count} text-preserve rules",
-      pre_replacement: "{count} pre-replacement rules",
-      post_replacement: "{count} post-replacement rules",
-      knowledge: "Project knowledge: {count} documents",
-      prompts: "{count} custom prompts",
-    },
-    reject: "Reject",
-    allow_once: "Allow this write",
-  },
-  decision: {
+  question: {
     remaining: "{time} remaining",
     custom: "Custom",
     custom_placeholder: "Enter a custom answer …",
@@ -131,6 +111,7 @@ export const en_us_agent_page = {
     send: "Send",
     stop: "Stop",
     applying: "Applying project changes; this cannot be stopped until completion",
+    new_task: "New task",
     add_file: "Files",
     common_instructions: "Instructions",
     continue: "Continue",
@@ -152,6 +133,7 @@ export const en_us_agent_page = {
   },
   confirm: {
     fork: "Create a new conversation by forking from this response?",
+    new_task: "Confirm starting a new conversation task and clearing the current conversation …?",
     thinking_off:
       "AGENT task intelligence will be significantly reduced when model thinking is disabled. Confirm continuing …?",
   },
@@ -178,14 +160,13 @@ export const en_us_agent_page = {
   file_saved: "File saved",
   error: {
     invalid_file_path: "Invalid file path …",
-    decision: "Could not submit your decision. Please try again …",
+    question: "Could not submit your decision. Please try again …",
     restore: "The session could not be restored. Try again …",
     connection: "Connection interrupted. Waiting to reconnect …",
     send: "Message could not be sent. Your draft was preserved …",
     continue: "The task could not continue. Try again …",
     queue_send: "The message could not be sent now. It remains queued …",
     stop: "The task could not be stopped. Try again …",
-    approval_mode: "The write request approval mode could not be updated. Try again …",
     compact: "The context could not be compacted. Try again …",
   },
   unavailable: {
@@ -217,9 +198,24 @@ export const en_us_agent_page = {
       b: "I-I'm not blushing!",
       c: "Poke me again and I'll ignore you, hmph!",
     },
+    bump: {
+      a: "Whoa~",
+      b: "Ouch, almost bumped my head!",
+      c: "Throw me gently, Aibō~",
+    },
     dizzy: {
       a: "Ugh… everything's spinning…",
       b: "Aibō, that was way too high!",
+    },
+    working: {
+      a: "Hmm… let me figure out the best way~",
+      b: "Working on it carefully, hang tight~",
+      c: "No rush, Aibō, leave it to me~",
+    },
+    batch_working: {
+      a: "Translating at full speed!",
+      b: "One after another, making steady progress~",
+      c: "Hmph, a batch like this is nothing!",
     },
     tips: {
       search_model: {

@@ -18,7 +18,7 @@ export const en_us_app = {
   model: {
     catalog_updated: "Model database updated",
     antigravity_risk_notice:
-      "The app calls the local Antigravity CLI directly through ACP …\nIt fully complies with Google’s Terms of Service, with no reverse engineering or injection …\nHowever, given the possibility of false positives, LinguaGacha cannot guarantee it is completely safe …\nIf you’re worried, skip it. If you use it, relax …!",
+      "Calling the local Antigravity CLI directly through ACP fully complies with Google’s Terms of Service, but given the possibility of false positives, we cannot guarantee it is completely safe …\nWe strongly recommend not setting an Antigravity model as the <translation>translation model</translation> …!\nIf you’re worried, skip it. If you use it, relax …!",
     group: { search: "Search providers", llm_preset: "Preset providers", llm_user: "My providers" },
     usage: {
       agent_search: "Search model",
@@ -31,8 +31,9 @@ export const en_us_app = {
       agent_batch_translation_description:
         "Model used for batch translation. The main model decides when to use it.",
       agent_media_description:
-        "Model used for audio and video. The main model decides when to use it.\nMost models don't support audio or video input, so try gemini or doubao-seed-lite.",
+        "Model used for audio and video. The main model decides when to use it.\nMost models don't support audio or video input; we recommend the Google Gemini series.",
       follow: "Follow main model",
+      unset: "Not set",
     },
     selection: {
       label: "Select model",
@@ -81,6 +82,7 @@ export const en_us_app = {
     name_required: "Enter a name",
     invalid_file_name: "The file name contains invalid characters …",
     activate_link: "Failed to process the link …",
+    loading: "Loading …",
     load_failed: "Load failed …",
     refresh_failed: "Refresh failed …",
     query_failed: "Query failed …",
@@ -189,12 +191,10 @@ export const en_us_app = {
     workbench: "Workbench",
     quality: "Quality",
     more: "More",
-    close_chat: "Close conversation",
-    close_chat_confirm: "Confirm closing the conversation …?",
     reveal_path: "Show in folder",
     remove_recent: "Remove from list",
     remove_confirm: "Confirm closing this project and removing it from the recent list …?",
-    close_busy: "A project operation is in progress",
+    project_busy: "A project operation is in progress",
     files: "Files",
   },
   navigation_action: {

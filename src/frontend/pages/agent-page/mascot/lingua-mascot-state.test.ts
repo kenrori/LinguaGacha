@@ -1,249 +1,391 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
+  catch_up_mascot_routine,
   claim_session_mascot_tip,
+  commit_session_poke,
+  MASCOT_ACTION_PERIODS,
+  MASCOT_ROUTINE,
   MASCOT_TIMING,
   parse_x_ratio,
-  pick_mascot_speech_key,
-  pick_mascot_tip,
-  reset_session_mascot_tips_for_tests,
+  read_mascot_session_runtime,
+  pick_session_speech,
+  reset_mascot_session_for_tests,
   resolve_bubble_side,
-  resolve_fall_duration_ms,
+  resolve_mascot_activity,
   resolve_mascot_bubble,
   resolve_mascot_pose,
-  resolve_poke_reaction,
-  resolve_stroll_offset_px,
+  resolve_mascot_stance,
   resolve_tick_interval,
+  resume_mascot_routine,
+  step_mascot_routine,
+  step_work_speech,
+  type MascotActionState,
   type MascotInteraction,
-  type MascotSignals,
 } from "./lingua-mascot-state";
 
-const BASE_SIGNALS: MascotSignals = {
-  agent_running: false,
-  batch_running: false,
-  attention: false,
-  has_error: false,
-};
-
-const BASE_INTERACTION: MascotInteraction = {
-  dragging: false,
-  celebrating: false,
-  happy_until: 0,
-  pout_until: 0,
-  dizzy_until: 0,
-  error_until: 0,
-  land_until: 0,
-  last_active_at: 10_000,
-};
-
 describe("lingua-mascot-state", () => {
-  it("按固定优先级解析运行态与交互态，且持久成功态会被新任务或出错打断", () => {
+  let base_interaction: MascotInteraction;
+
+  beforeEach(() => {
+    reset_mascot_session_for_tests();
+    base_interaction = {
+      ...read_mascot_session_runtime(() => 0).interaction,
+      last_active_at: 10_000,
+    };
+  });
+
+  it("姿态按固定优先级裁决、工作态统一收敛且持久庆祝会被新任务或报错打断", () => {
     const now = 10_500;
-    const all_signals: MascotSignals = {
+    const attention = resolve_mascot_activity({
       agent_running: true,
       batch_running: true,
       attention: true,
       has_error: true,
-    };
-    const active_interaction: MascotInteraction = {
-      ...BASE_INTERACTION,
-      dragging: true,
-      celebrating: true,
+    });
+    const hot: MascotInteraction = {
+      ...base_interaction,
       dizzy_until: now + 1000,
       pout_until: now + 1000,
       happy_until: now + 1000,
       error_until: now + 1000,
     };
+    expect(resolve_mascot_pose(attention, hot, now, true)).toBe("dragging");
+    expect(resolve_mascot_pose(attention, hot, now)).toBe("dizzy");
+    expect(resolve_mascot_pose(attention, { ...hot, dizzy_until: 0 }, now)).toBe("pout");
+    expect(resolve_mascot_pose(attention, { ...hot, dizzy_until: 0, pout_until: 0 }, now)).toBe(
+      "happy",
+    );
+    expect(resolve_mascot_pose(attention, base_interaction, now)).toBe("attention");
+    const later = base_interaction.last_active_at + MASCOT_TIMING.IDLE_TO_SLEEP_MS * 2;
+    const celebrating = { ...base_interaction, celebration: pick_session_speech("celebrate").key };
+    expect(resolve_mascot_pose("idle", celebrating, later)).toBe("celebrate");
+    expect(resolve_mascot_pose("working", celebrating, later)).toBe("working");
+    expect(resolve_mascot_pose("error", celebrating, later)).toBe("error");
 
-    expect(resolve_mascot_pose(all_signals, active_interaction, now)).toBe("dragging");
-    expect(resolve_mascot_pose(all_signals, { ...active_interaction, dragging: false }, now)).toBe(
-      "dizzy",
-    );
-    expect(
-      resolve_mascot_pose(
-        all_signals,
-        { ...active_interaction, dragging: false, dizzy_until: 0 },
-        now,
-      ),
-    ).toBe("pout");
-    expect(
-      resolve_mascot_pose(
-        all_signals,
-        { ...active_interaction, dragging: false, dizzy_until: 0, pout_until: 0 },
-        now,
-      ),
-    ).toBe("happy");
-    expect(resolve_mascot_pose(all_signals, BASE_INTERACTION, now)).toBe("attention");
-    expect(resolve_mascot_pose({ ...all_signals, attention: false }, BASE_INTERACTION, now)).toBe(
-      "batch_working",
-    );
-    expect(
-      resolve_mascot_pose({ ...BASE_SIGNALS, agent_running: true }, BASE_INTERACTION, now),
-    ).toBe("working");
-    expect(resolve_mascot_pose({ ...BASE_SIGNALS, has_error: true }, BASE_INTERACTION, now)).toBe(
-      "error",
-    );
-    expect(resolve_mascot_pose(BASE_SIGNALS, BASE_INTERACTION, now)).toBe("idle");
+    // 会话级连戳炸毛与超窗重置
+    expect(commit_session_poke(1_000).kind).toBe("happy");
+    expect(commit_session_poke(2_000).kind).toBe("happy");
+    expect(commit_session_poke(3_000)).toEqual({ kind: "pout", count: 0, at: 3_000 });
+    expect(commit_session_poke(4_000).count).toBe(1);
+    expect(commit_session_poke(4_000 + MASCOT_TIMING.POKE_COMBO_WINDOW_MS + 1).count).toBe(1);
 
-    const celebrating: MascotInteraction = { ...BASE_INTERACTION, celebrating: true };
-    const long_after = BASE_INTERACTION.last_active_at + MASCOT_TIMING.IDLE_TO_SLEEP_MS * 2;
-    expect(resolve_mascot_pose(BASE_SIGNALS, celebrating, long_after)).toBe("happy");
-    expect(
-      resolve_mascot_pose({ ...BASE_SIGNALS, agent_running: true }, celebrating, long_after),
-    ).toBe("working");
-    expect(resolve_mascot_pose({ ...BASE_SIGNALS, has_error: true }, celebrating, long_after)).toBe(
-      "error",
-    );
+    // 比例容错钳制
+    expect([
+      parse_x_ratio(null),
+      parse_x_ratio("bad"),
+      parse_x_ratio("-0.5"),
+      parse_x_ratio("1.8"),
+      parse_x_ratio("0.42"),
+    ]).toEqual([MASCOT_TIMING.DEFAULT_X_RATIO, MASCOT_TIMING.DEFAULT_X_RATIO, 0, 1, 0.42]);
   });
 
-  it("空闲期间依次进入坐边晃脚、有界往返散步、伸懒腰与降频趴睡", () => {
-    const base = BASE_INTERACTION.last_active_at;
-    const sit_idle_ms = MASCOT_TIMING.IDLE_ROUTINE_START_MS + MASCOT_TIMING.IDLE_ROUTINE_WARMUP_MS;
-    expect(resolve_mascot_pose(BASE_SIGNALS, BASE_INTERACTION, base + sit_idle_ms)).toBe("sit");
-    expect(resolve_stroll_offset_px(sit_idle_ms)).toBe(0);
+  const start = 10_000;
+  const stand = { kind: "stand", until: start, next: null } as const;
+  const ground = {
+    pose: "idle",
+    grounded: true,
+    x_ratio: 0.5,
+    max_left: 400,
+    valid_ranges: [{ min: 0, max: 400 }],
+    dt_ms: MASCOT_TIMING.TICK_MS,
+    now: start,
+  } as const;
+  const book: MascotActionState = {
+    kind: "book",
+    phase_ticks: MASCOT_ACTION_PERIODS.book - 2,
+    target_ticks: MASCOT_ACTION_PERIODS.book * 2,
+    last_action: "book",
+  };
 
-    const stroll_idle_ms = sit_idle_ms + MASCOT_TIMING.IDLE_ROUTINE_CYCLE_MS + 2_000;
-    expect(resolve_mascot_pose(BASE_SIGNALS, BASE_INTERACTION, base + stroll_idle_ms)).toBe(
-      "stroll",
+  it("动作收手与坐↔走切换均统一经由 20 拍空手过渡，过渡期保持空手不新开动作", () => {
+    const settle_ms = MASCOT_ROUTINE.TRANSITION_TICKS * MASCOT_TIMING.TICK_MS;
+    const settled_idle: MascotActionState = {
+      ...base_interaction.action,
+      phase_ticks: MASCOT_ROUTINE.TRANSITION_TICKS - 1,
+    };
+
+    // 1. 站立到期若还在看书，收手瞬间先空手静置 20 拍再迈步，避免同一拍突兀起步。
+    const wait_walk = step_mascot_routine({ ...ground, routine: stand, action: book }, () => 0);
+    expect(wait_walk.routine).toEqual({ kind: "stand", until: start, next: "walk" });
+    const finishing = { ...book, phase_ticks: book.target_ticks - 1 };
+    const just_closed = step_mascot_routine(
+      { ...ground, routine: wait_walk.routine, action: finishing, now: start + ground.dt_ms },
+      () => 0.9,
     );
-    const offset = resolve_stroll_offset_px(stroll_idle_ms);
-    expect(Math.abs(offset)).toBeGreaterThan(0);
-    expect(Math.abs(offset)).toBeLessThanOrEqual(MASCOT_TIMING.STROLL_MAX_OFFSET_PX);
+    expect(just_closed.action.kind).toBe("idle");
+    expect(just_closed.action.phase_ticks).toBe(0);
+    expect(just_closed.routine).toEqual(wait_walk.routine);
+    const walk = step_mascot_routine(
+      {
+        ...ground,
+        routine: just_closed.routine,
+        action: settled_idle,
+        now: start + settle_ms,
+        valid_ranges: [{ min: 0, max: 210 }], // 右侧空间不足，抽样只能向左走。
+      },
+      () => 0.9,
+    );
+    if (walk.routine?.kind !== "walk") throw new Error("空手静置满 20 拍后应沿用先前抽中的散步");
+    expect(walk.action.kind).toBe("idle");
+    expect(walk.routine.target_x_ratio).toBeLessThan(ground.x_ratio);
 
+    // 2. 走动中途空手周期演满也不新开动作；抵达后可进入固定 20 拍短站过渡再坐下。
+    const idle_end = { ...walk.action, phase_ticks: walk.action.target_ticks - 1 };
+    const still_idle = step_mascot_routine({ ...ground, routine: walk.routine, action: idle_end });
+    expect(still_idle.action.kind).toBe("idle");
+    const target = walk.routine.target_x_ratio;
+    const arrived = step_mascot_routine(
+      {
+        ...ground,
+        routine: walk.routine,
+        action: walk.action,
+        x_ratio: target - 1 / ground.max_left,
+      },
+      () => 0,
+    );
+    expect(arrived.x_ratio).toBe(target);
+    expect(arrived.routine).toEqual({
+      kind: "stand",
+      until: start + settle_ms,
+      next: "sit",
+    });
+
+    // 3. 短站过渡期间空手不新开动作，满 20 拍直接进入坐姿。
+    const holding = step_mascot_routine(
+      { ...ground, routine: arrived.routine, action: idle_end, now: start + 1_000 },
+      () => 0,
+    );
+    expect(holding.action.kind).toBe("idle");
+    expect(holding.routine?.kind).toBe("stand");
+    const sat = step_mascot_routine(
+      { ...ground, routine: holding.routine, action: holding.action, now: start + settle_ms },
+      () => 0,
+    );
+    if (sat.routine?.kind !== "sit") throw new Error("短站过渡结束后应进入坐姿");
     expect(
-      resolve_mascot_pose(BASE_SIGNALS, BASE_INTERACTION, base + MASCOT_TIMING.IDLE_TO_YAWN_MS),
+      resolve_mascot_stance("error", sat.routine, ground.x_ratio, start + settle_ms).kind,
+    ).toBe("sit");
+
+    // 4. 坐着到期收手后同样先空手缓 20 拍再起身，并可经 20 拍短站过渡去散步。
+    const due = { ...ground, routine: sat.routine, now: sat.routine.until };
+    expect(step_mascot_routine({ ...due, action: finishing }, () => 0).routine?.kind).toBe("sit");
+    const transition_walk = step_mascot_routine({ ...due, action: settled_idle }, () => 0);
+    expect(transition_walk.routine).toEqual({
+      kind: "stand",
+      until: sat.routine.until + settle_ms,
+      next: "walk",
+    });
+    const narrow = {
+      ...ground,
+      routine: stand,
+      action: settled_idle,
+      max_left: 20,
+      valid_ranges: [{ min: 0, max: 20 }],
+    };
+    expect(step_mascot_routine(narrow, () => 0).routine?.kind).toBe("sit");
+  });
+
+  it("日常动作含单遍打哈欠、整周期收尾回空手且不连续复读，跨阶暂停地面步拍", () => {
+    const resting = {
+      ...ground,
+      pose: "working",
+      routine: { ...stand, until: start + 10_000 },
+    } as const;
+    // 空手结束抽取日常动作，random 接近 1 时抽中末尾的 yawn，只演 1 遍。
+    const idle_end = {
+      ...base_interaction.action,
+      phase_ticks: base_interaction.action.target_ticks - 1,
+    };
+    const yawn = step_mascot_routine({ ...resting, action: idle_end }, () => 0.99).action;
+    expect(yawn.kind).toBe("yawn");
+    expect(yawn.target_ticks).toBe(MASCOT_ACTION_PERIODS.yawn);
+    const back_idle = step_mascot_routine(
+      { ...resting, action: { ...yawn, phase_ticks: yawn.target_ticks - 1 } },
+      () => 0,
+    ).action;
+    expect(back_idle.kind).toBe("idle");
+    const next_action = step_mascot_routine(
+      { ...resting, action: { ...back_idle, phase_ticks: back_idle.target_ticks - 1 } },
+      () => 0.99,
+    ).action;
+    expect(["idle", "yawn"]).not.toContain(next_action.kind);
+
+    // 跨阶跳跃期间暂停地面步拍。
+    const routine = { kind: "walk", speed_px_s: 30, walked_ticks: 3, target_x_ratio: 0.8 } as const;
+    const hop = step_mascot_routine({
+      ...ground,
+      grounded: false,
+      routine,
+      action: base_interaction.action,
+    });
+    expect(hop.routine).toEqual(routine);
+  });
+
+  it("空闲后先打哈欠再趴睡，睡着后放下动作并降频", () => {
+    const base = base_interaction.last_active_at;
+    const sleep = step_mascot_routine({ ...ground, pose: "sleep", routine: stand, action: book });
+    expect(sleep.action.kind).toBe("idle");
+    expect(sleep.routine).toBeNull();
+    expect(
+      resolve_mascot_pose("idle", base_interaction, base + MASCOT_TIMING.IDLE_TO_YAWN_MS),
     ).toBe("yawn");
     expect(
-      resolve_mascot_pose(BASE_SIGNALS, BASE_INTERACTION, base + MASCOT_TIMING.IDLE_TO_SLEEP_MS),
+      resolve_mascot_pose("idle", base_interaction, base + MASCOT_TIMING.IDLE_TO_SLEEP_MS),
     ).toBe("sleep");
     expect(resolve_tick_interval("sleep")).toBeGreaterThan(resolve_tick_interval("yawn"));
   });
 
-  it("短时间内连戳达到阈值后触发傲娇炸毛并清零连击，超时重新计数", () => {
-    const first = resolve_poke_reaction(0, 0, 1_000);
-    const second = resolve_poke_reaction(first.count, first.at, 2_000);
-    const third = resolve_poke_reaction(second.count, second.at, 3_000);
-    expect(first.kind).toBe("happy");
-    expect(second.kind).toBe("happy");
-    expect(third).toEqual({ kind: "pout", count: 0, at: 3_000 });
-
-    const expired = resolve_poke_reaction(2, 1_000, 1_000 + MASCOT_TIMING.POKE_COMBO_WINDOW_MS + 1);
-    expect(expired).toEqual({
-      kind: "happy",
-      count: 1,
-      at: 1_000 + MASCOT_TIMING.POKE_COMBO_WINDOW_MS + 1,
+  it.each([-1, 1] as const)("方向 %i 只累计地面步拍，跨阶后续走或收步站立", (direction) => {
+    const target_x_ratio = 0.5 + direction * 0.2;
+    const { routine, x_ratio } = step_mascot_routine({
+      ...ground,
+      routine: { kind: "walk", speed_px_s: 30, walked_ticks: 0, target_x_ratio },
+      action: base_interaction.action,
     });
+    expect((x_ratio - ground.x_ratio) * direction).toBeGreaterThan(0);
+    expect(resolve_mascot_stance("working", routine, x_ratio, 1000, direction)).toEqual({
+      kind: "jump",
+      direction,
+    });
+    const landed = 0.5 + direction * 0.1;
+    const resumed = resume_mascot_routine(routine, landed, direction, 1200);
+    expect(resolve_mascot_stance("working", resumed, landed, 1200)).toEqual({
+      kind: "walk",
+      direction,
+      walked_ticks: 1,
+    });
+    expect(resume_mascot_routine(routine, target_x_ratio, direction, 1200)?.kind).toBe("stand");
+    expect(
+      resume_mascot_routine(routine, target_x_ratio + direction * 0.01, direction, 1200)?.kind,
+    ).toBe("stand");
   });
 
-  it("外部存储比例容错钳制与自由落体时长封顶符合边界约束", () => {
-    expect(parse_x_ratio(null)).toBe(MASCOT_TIMING.DEFAULT_X_RATIO);
-    expect(parse_x_ratio("")).toBe(MASCOT_TIMING.DEFAULT_X_RATIO);
-    expect(parse_x_ratio("bad")).toBe(MASCOT_TIMING.DEFAULT_X_RATIO);
-    expect(parse_x_ratio("-0.5")).toBe(0);
-    expect(parse_x_ratio("1.8")).toBe(1);
-    expect(parse_x_ratio("0.42")).toBe(0.42);
+  it("台词防复读、Tip 去重、气泡四级裁决与按任务类型分池的工作反馈排期符合契约", () => {
+    const s_dizzy = pick_session_speech("dizzy", () => 0);
+    expect(pick_session_speech("dizzy", () => 0).key).not.toBe(s_dizzy.key);
 
-    expect(resolve_fall_duration_ms(0)).toBe(0);
-    expect(resolve_fall_duration_ms(100)).toBeGreaterThanOrEqual(MASCOT_TIMING.FALL_MIN_MS);
-    expect(resolve_fall_duration_ms(10_000)).toBe(MASCOT_TIMING.FALL_MAX_MS);
-  });
-
-  it("台词选句防复读、小 Tip 按条件随机抽选与去重，气泡按姿态台词 > 导出点星 > 小 Tip 裁决", () => {
-    const first_speech = pick_mascot_speech_key("dizzy", null, () => 0);
-    expect(pick_mascot_speech_key("dizzy", first_speech, () => 0)).not.toBe(first_speech);
-    expect(pick_mascot_speech_key("dizzy", first_speech, () => 0.99)).not.toBe(first_speech);
-
-    const search_only = { search_model: true, media_model: false };
-    const both_unconfigured = { search_model: true, media_model: true };
-    const none_unconfigured = { search_model: false, media_model: false };
-
-    const tip_a = pick_mascot_tip(search_only, new Set(), () => 0)!;
-    const tip_b = pick_mascot_tip(search_only, new Set(), () => 0.99)!;
-    expect(tip_a.id).toBe("search_model");
-    expect(tip_b.key).not.toBe(tip_a.key);
-    expect(pick_mascot_tip(both_unconfigured, new Set(), () => 0)?.id).toBe("search_model");
-    expect(pick_mascot_tip(both_unconfigured, new Set(), () => 0.99)?.id).toBe("media_model");
-    expect(pick_mascot_tip(none_unconfigured, new Set())).toBeNull();
-    expect(pick_mascot_tip(search_only, new Set(["search_model"]))).toBeNull();
-
-    reset_session_mascot_tips_for_tests();
-    expect(claim_session_mascot_tip(both_unconfigured, () => 0)?.id).toBe("search_model");
-    expect(claim_session_mascot_tip(both_unconfigured, () => 0)?.id).toBe("media_model");
-    expect(claim_session_mascot_tip(both_unconfigured)).toBeNull();
-    reset_session_mascot_tips_for_tests();
+    const both = { search_model: true, media_model: true };
+    expect(claim_session_mascot_tip({ search_model: false, media_model: false })).toBeNull();
+    const tip = claim_session_mascot_tip(both, () => 0)!;
+    expect(claim_session_mascot_tip(both, () => 0)!.id).not.toBe(tip.id);
+    expect(claim_session_mascot_tip(both)).toBeNull();
 
     const now = 20_000;
-    const idle_state = { celebrating: false, happy_until: 0 };
-    const celebrate_speech = { kind: "celebrate" as const, key: first_speech };
-    const pout_speech = { kind: "pout" as const, key: first_speech };
-
+    const k1 = s_dizzy.key;
+    const celebration = pick_session_speech("celebrate").key;
+    const options = { show_star: true, active_tip: tip, now };
     expect(
       resolve_mascot_bubble({
-        pose: "happy",
-        interaction: { celebrating: true, happy_until: 0 },
-        speech: celebrate_speech,
-        show_star: true,
-        active_tip: tip_a,
-        elevated: true,
-        now,
+        ...options,
+        pose: "dragging",
+        interaction: { ...base_interaction, celebration },
       }),
     ).toBeNull();
     expect(
       resolve_mascot_bubble({
-        pose: "happy",
-        interaction: { celebrating: true, happy_until: 0 },
-        speech: celebrate_speech,
-        show_star: true,
-        active_tip: tip_a,
-        elevated: false,
-        now,
+        ...options,
+        pose: "celebrate",
+        interaction: { ...base_interaction, celebration },
       }),
-    ).toEqual({ kind: "star", speech_key: first_speech });
+    ).toEqual({ kind: "star", speech_key: celebration });
     expect(
       resolve_mascot_bubble({
+        ...options,
         pose: "pout",
-        interaction: idle_state,
-        speech: pout_speech,
-        show_star: true,
-        active_tip: tip_a,
-        elevated: false,
-        now,
+        interaction: { ...base_interaction, speech: { kind: "bump", key: k1 } },
       }),
-    ).toEqual({ kind: "speech", speech_key: first_speech });
-    expect(
-      resolve_mascot_bubble({
-        pose: "idle",
-        interaction: idle_state,
-        speech: pout_speech,
-        show_star: true,
-        active_tip: tip_a,
-        elevated: false,
-        now,
-      }),
-    ).toEqual({ kind: "star", speech_key: null });
-    expect(
-      resolve_mascot_bubble({
-        pose: "working",
-        interaction: idle_state,
-        speech: null,
-        show_star: false,
-        active_tip: tip_a,
-        elevated: false,
-        now,
-      }),
-    ).toEqual({ kind: "tip", tip: tip_a });
-    expect(
-      resolve_mascot_bubble({
-        pose: "idle",
-        interaction: idle_state,
-        speech: celebrate_speech,
-        show_star: false,
-        active_tip: null,
-        elevated: false,
-        now,
-      }),
-    ).toBeNull();
+    ).toEqual({ kind: "speech", speech_key: k1 });
+    const working = {
+      ...options,
+      pose: "working",
+      show_star: false,
+      interaction: {
+        ...base_interaction,
+        work_speech_until: now + 1,
+        speech: { kind: "batch_working", key: k1 },
+      },
+    } as const;
+    expect(resolve_mascot_bubble(working)).toEqual({ kind: "tip", tip });
+    expect(resolve_mascot_bubble({ ...working, active_tip: null })).toEqual({
+      kind: "speech",
+      speech_key: k1,
+    });
 
-    expect(resolve_bubble_side(100, 400)).toBe("right");
-    expect(resolve_bubble_side(300, 400)).toBe("left");
+    // 长任务工作反馈：排期 -> 阻塞顺延 -> 按 batch_running 区分词库 -> 离开清零
+    const s1 = step_work_speech(
+      {
+        pose: "working",
+        batch_running: false,
+        work_speech_at: 0,
+        work_speech_until: 0,
+        blocked: false,
+        now,
+      },
+      () => 0,
+    );
+    const s2 = step_work_speech(
+      {
+        pose: "working",
+        batch_running: false,
+        work_speech_at: s1.work_speech_at,
+        work_speech_until: 0,
+        blocked: true,
+        now: s1.work_speech_at,
+      },
+      () => 0,
+    );
+    const s3 = step_work_speech(
+      {
+        pose: "working",
+        batch_running: true,
+        work_speech_at: s2.work_speech_at,
+        work_speech_until: 0,
+        blocked: false,
+        now: s2.work_speech_at,
+      },
+      () => 0,
+    );
+    expect(s2.work_speech_at).toBeGreaterThan(s1.work_speech_at);
+    expect(s3.trigger_kind).toBe("batch_working");
+    expect(
+      step_work_speech({
+        pose: "idle",
+        batch_running: false,
+        work_speech_at: s3.work_speech_at,
+        work_speech_until: s3.work_speech_until,
+        blocked: false,
+        now: s2.work_speech_at + 500,
+      }),
+    ).toEqual({ work_speech_at: 0, work_speech_until: 0, trigger_kind: null });
+    expect([resolve_bubble_side(100, 400), resolve_bubble_side(300, 400)]).toEqual([
+      "right",
+      "left",
+    ]);
+  });
+
+  it("离屏按步速续走，入睡后停止补算，长任务限制补算时长", () => {
+    const walking = {
+      ...read_mascot_session_runtime(() => ground.x_ratio),
+      activity: "working",
+      last_stepped_at: start,
+      x_ratio: ground.x_ratio,
+      interaction: {
+        ...base_interaction,
+        routine: { kind: "walk", target_x_ratio: 0.9, speed_px_s: 30, walked_ticks: 0 },
+      },
+    } as const;
+    const resumed = catch_up_mascot_routine(walking, start + 2_000, ground);
+    expect((resumed.x_ratio - walking.x_ratio) * ground.max_left).toBeCloseTo(60);
+
+    const elapsed = MASCOT_ROUTINE.OFFLINE_CATCHUP_MAX_MS * 2;
+    const slept = catch_up_mascot_routine(
+      { ...walking, activity: "idle" },
+      start + elapsed,
+      ground,
+    );
+    const working = catch_up_mascot_routine(walking, start + elapsed, ground);
+    expect(slept.interaction.routine).toBeNull();
+    expect(slept.tick).toBeLessThan(working.tick);
+    expect(working.tick).toBe(MASCOT_ROUTINE.OFFLINE_CATCHUP_MAX_MS / ground.dt_ms);
   });
 });

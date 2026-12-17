@@ -10,7 +10,7 @@
 - `items.json` 为空数组 `[]`。
 - 存在 `source.pdf`。
 
-执行迁移前，先按主技能「环境与依赖」检查 `pdf.missingDependencies()` 并补齐缺失的 npm 依赖。
+执行迁移前，先按主技能「环境与依赖」用 `npm.missing(pdf.NPM_DEPENDENCIES)` 核对共享 npm 环境，补齐缺失或版本不符的依赖。
 
 ## 2. 生成正式通用包与恢复文件
 
@@ -19,7 +19,7 @@
 ```js
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-const pdf = await import(new URL('scripts/pdf.mjs', base_url).href);
+import * as pdf from '@lg-skill/pdf/scripts/pdf.mjs';
 
 const asset = 'book.pdf.generic';
 const output = 'work/migrate/book.pdf.generic';
@@ -46,7 +46,7 @@ console.log(result);
 
 ## 3. 就地替换工程资产
 
-旧封存包的 `items.json` 为空，无需通过文件替换继承条目。按 `project-operation` 的「方式一：整包就地替换」写入 `ws.contract.changes.files.replaces.path`：
+旧封存包的 `items.json` 为空，无需通过文件替换继承条目。按 `project-operation` 的「方式一：整包就地替换」通过 `ws.writeChanges('files', 'replaces', ...)` 写入替换记录：
 
 - `file_path`：原资产的 `file_path`
 - `source_path`：上一步返回的 `result.output_path`
@@ -56,11 +56,10 @@ console.log(result);
 
 ## 4. 回填历史译稿与处置
 
-在替换成功后的**新快照**中调用 `pdf.legacyItemUpdates`，将返回更新写入 `ws.contract.changes.items.updates.path` 并通过 `workspace_apply` 提交：
+在替换成功后的**新快照**中调用 `pdf.legacyItemUpdates`，将返回更新通过 `ws.writeChanges('items', 'updates', updates)` 写入并通过 `workspace_apply` 提交：
 
 ```js
-import { writeFile } from 'node:fs/promises';
-const pdf = await import(new URL('scripts/pdf.mjs', base_url).href);
+import * as pdf from '@lg-skill/pdf/scripts/pdf.mjs';
 
 const updates = await pdf.legacyItemUpdates({
   recoveryPath: 'work/migrate/book.legacy.json',
@@ -68,11 +67,7 @@ const updates = await pdf.legacyItemUpdates({
   filePath: 'book.pdf.generic',
 });
 console.log({ pending_updates: updates.length });
-await writeFile(
-  ws.contract.changes.items.updates.path,
-  updates.map((record) => JSON.stringify(record)).join('\n') + (updates.length ? '\n' : ''),
-  'utf8',
-);
+await ws.writeChanges('items', 'updates', updates);
 ```
 
 映射与保护规则：

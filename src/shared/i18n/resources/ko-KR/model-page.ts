@@ -18,13 +18,21 @@ export const ko_kr_model_page = {
   },
   title: "모델 관리",
   category: {
-    search: { description: "기본 제공 웹 검색 공급자" },
-    llm_preset: { description: "앱에 내장된 특수 모델 공급자" },
-    llm_user: { description: "직접 관리하는 범용 모델 공급자" },
+    search: {
+      description:
+        "기본 제공 웹 검색 공급자로, AGENT에게 웹에서 정보를 검색할 수 있는 능력을 부여합니다",
+    },
+    llm_preset: {
+      description: "앱에 내장된 특수 모델 공급자로, {USAGES}로 사용할 수 있습니다",
+    },
+    llm_user: {
+      description: "직접 관리하는 범용 모델 공급자로, {USAGES}로 사용할 수 있습니다",
+    },
   },
   action: {
     open_download_page: "다운로드 페이지 열기",
     settings: "설정",
+    docs: "문서",
     reset: "초기화",
     delete: "삭제",
     delete_model: "모델 삭제",
@@ -73,7 +81,6 @@ export const ko_kr_model_page = {
     test_failed: "모델 테스트에 실패했습니다. 잠시 후 다시 시도해 주세요 …",
   },
   fields: {
-    docs: { title: "공식 문서" },
     protocol: { title: "API 프로토콜", description: "이 공급자가 사용하는 요청 프로토콜" },
     models: {
       title: "모델 목록",

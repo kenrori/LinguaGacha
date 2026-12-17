@@ -1,4 +1,4 @@
-import { read_json_record } from "./json";
+import { read_json_record, read_json_string } from "./json";
 export const TEXT_PRESERVE_MODES = ["off", "smart", "custom"] as const; // 文本保护模式是公开 meta、页面状态和规则执行共同使用的稳定值域
 
 export type TextPreserveMode = (typeof TEXT_PRESERVE_MODES)[number];
@@ -35,7 +35,7 @@ export const QUALITY_RULE_MODEL = {
     revision_meta_key: "quality_rule_revision.pre_replacement",
     default_preset_setting_key: "pre_translation_replacement_default_preset",
     preset_extension: ".json",
-    default_enabled: false,
+    default_enabled: true,
     default_mode: "off",
   },
   post_replacement: {
@@ -46,7 +46,7 @@ export const QUALITY_RULE_MODEL = {
     revision_meta_key: "quality_rule_revision.post_replacement",
     default_preset_setting_key: "post_translation_replacement_default_preset",
     preset_extension: ".json",
-    default_enabled: false,
+    default_enabled: true,
     default_mode: "off",
   },
 } as const;
@@ -70,9 +70,7 @@ export function normalize_text_preserve_mode(
   fallback: TextPreserveMode = "off",
 ): TextPreserveMode {
   const normalized_value = read_json_record(value)["value"] ?? value;
-  const normalized = String(normalized_value ?? "")
-    .trim()
-    .toLowerCase();
+  const normalized = read_json_string(normalized_value).trim().toLowerCase();
   return is_text_preserve_mode(normalized) ? normalized : fallback;
 }
 

@@ -1,81 +1,66 @@
 import { Type } from "typebox";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 
-import type { AgentApprovalMode } from "../../../domain/setting";
-import type { AgentPendingWriteSummary } from "../../../shared/agent";
-import { define_agent_tool, agent_tool_result } from "../tool-definition";
+import { agent_tool_result, define_agent_tool } from "../tool-definition";
 import type { AgentWorkspacePort } from "../workspace/service";
 
-/** `AgentService` 通过审批端口提供当前模式和用户决定。 */
-export type AgentWorkspaceApprovalPort = {
-  read_mode: () => AgentApprovalMode;
-  wait_for_decision: (
-    tool_call_id: string,
-    summary: AgentPendingWriteSummary,
-    signal: AbortSignal | undefined,
-  ) => Promise<void>;
-};
-
-/** 按本批审批模式提交准备好的变更，等待审批和服务回执。 */
-export function create_agent_workspace_apply_tool(options: {
-  workspace: Pick<AgentWorkspacePort, "apply_workspace">;
-  approval: AgentWorkspaceApprovalPort;
-}): ToolRegistration {
+/** 提交工作区中已准备的工程变更清单，并返回生效结果与最新分区修订。 */
+export function create_agent_workspace_apply_tool(
+  workspace: Pick<AgentWorkspacePort, "apply_workspace">,
+): ToolRegistration {
   return define_agent_tool({
     name: "workspace_apply",
     description: [
-      "把工作区 `changes/` 中的全部变更清单作为一个批次提交到工程。批次分两种：",
+      "把工作区 `changes/` 中的全部变更清单作为一个批次提交到工程。",
       "",
-      "- 内容批次：条目、提示词、质量规则和工程知识。先完成检查，再按审批模式请求审批，实际变化只有工程知识时不请求审批。通过检查的记录在同一事务中提交，被拒绝的记录列入 `rejected`。事务失败时全部回滚。",
-      "- 文件批次：`changes/files/` 中有任何记录时按文件批次处理，无法解析的行也算。文件批次不能包含其他变更。任一记录被拒绝时，整批都不提交。",
+      "### 批次分类",
       "",
-      "### 回执",
+      "|批次类型|触发条件与允许范围|校验与提交语义|",
+      "|---|---|---|",
+      "|内容批次|仅含 `items`、`prompts`、`quality_rules`、`knowledge` 或四类质量规则条目（`glossary`、`text_preserve`、`pre_replacement`、`post_replacement`）|在单次事务内校验并提交合法记录，被拒记录入 `rejected`；事务失败时整批回滚|",
+      "|文件批次|`changes/files/` 有任意记录（含坏行）即触发；仅可附带 `knowledge` 更新，不得混入其余内容变更|整批前置校验无拒绝后才准备来源并提交；任一记录被拒时整批不提交|",
       "",
-      "|`status`|含义|",
+      "### 回执结构",
+      "",
+      "|字段|说明|",
       "|---|---|",
-      "|`applied`|有实际变化，无拒绝|",
-      "|`partial`|内容批次有实际变化，也有拒绝|",
-      "|`rejected`|无实际变化，有拒绝|",
-      "|`unchanged`|内容批次无实际变化，无拒绝|",
+      "|`status`|`applied`（有生效且无拒绝）、`partial`（内容批次部分生效、部分拒绝）、`rejected`（无生效且有拒绝）、`unchanged`（无变化且无拒绝）|",
+      "|`applied`|仅含实际生效的领域：内容批次含 `items`、`prompts`、`quality.<规则类>`、`quality_rules`、`knowledge`；文件批次含 `files`（及可选 `knowledge`）|",
+      "|`rejected`|被拒记录数组：含 `scope`（四类质量规则条目统一归入 `quality` 并附 `kind`）、`op`、`reason`，按类型附带 `id`、`line`、`file_path`、`source_path`、`path`、`message` 及路径冲突数组 `conflicts`|",
+      "|`cleared`|存在任一实际生效写入或外部漂移（`fp_mismatch`、`target_missing`）时为 `true` 并清空 `changes/`；否则为 `false` 保留原清单|",
+      "|`revisions`|提交后各工程分区（`files`、`items`、`proofreading`、`quality`、`prompts`、`knowledge`）的最新修订|",
       "",
-      "`applied` 按对象类型汇总实际生效的变化：",
-      "- `applied.files.created`：按新增记录汇总 `files`、`items`、继承填充数 `inherited`、争议组 `contested` 和解析失败资产 `parse_failed`（原稿已保存但文本解析失败）",
-      "- `applied.files.replaced`：按替换记录汇总 `file_path`、`source_path`、稳定身份保留数 `preserved`、普通继承填充数 `inherited` 和争议组 `contested`",
-      "- 上述两者的 `contested: number[][]` 仅列出票选继承存在多种旧译文的条目组（组内条目的 `src` 与可见 `name_src` 相同），无争议时为空数组。回执不附候选译文，按组内 ID 读取最新条目与上下文判断，需要修正时通过条目更新另行提交",
+      "`applied` 详细形状：",
+      "- **内容批次**：`knowledge: { updated }`、`items: { updated }`、`prompts: { updated: PromptKind[] }`、`quality.<规则类>: { created, updated, deleted }`、`quality_rules`（实际变更补丁）。",
+      "- **文件批次**：`files: { created, replaced, updated, deleted }`：",
+      "  - `created[]`：`source_path`、`files`、`items`、继承填充数 `inherited`、争议组 `contested: number[][]`、解析失败资产 `parse_failed`（原稿已保存但文本解析失败）。",
+      "  - `replaced[]`：`file_path`、`source_path`、稳定身份保留数 `preserved`、普通继承填充数 `inherited`、争议组 `contested: number[][]`。",
+      "  - `contested` 仅列票选继承存在多种旧译文的同原文条目组（无争议为空数组），回执不附候选译文，须按 ID 读取最新条目与上下文判断后另行更新。",
+      "",
+      "### 拒绝原因（`rejected[].reason`）",
       "",
       "|拒绝原因|含义|",
       "|---|---|",
-      "|`invalid_change`|记录不符合 system 的 `<workspace_contract>`、存在文件路径冲突，或文件批次混入了其他变更|",
-      "|`fp_mismatch`|工程对象或文件清单在快照后已变化。重新读取目标，再按当前事实准备变更|",
-      "|`target_missing`|目标对象不存在|",
-      "|`merge_conflict`|同批记录对同一对象、同一 `source_path` 或同一显式目标路径重复或冲突|",
-      "|`dependency_conflict`|依赖的删除未被接受|",
+      "|`invalid_change`|记录不符合 `<workspace_contract>`、未发生外部漂移但指纹或目标无效、存在文件路径冲突，或文件批次混入不允许的内容变更|",
+      "|`fp_mismatch`|对应工程分区在快照后发生外部变化导致指纹失配（触发 `cleared: true`）|",
+      "|`target_missing`|对应工程分区发生外部变化后目标对象已不存在（触发 `cleared: true`）|",
+      "|`merge_conflict`|同批记录对同一对象、同一 `source_path` 或同一显式目标路径重复或字段冲突|",
+      "|`dependency_conflict`|同批新增或更新依赖删除旧重复规则，但该删除未被接受|",
       "|`source_failed`|来源识别、准备或替换校验失败|",
       "",
-      "### 恢复",
+      "### 恢复指引",
       "",
-      "- `destroyed` 为 `true` 时，数据快照和变更清单已清空，`work/**` 保留。下次 `workspace_run` 会重建快照，继续前基于新快照重新准备变更。",
-      "- `destroyed` 为 `false` 时变更清单保留：内容批次重试前只留未成功记录；文件批次按 `rejected` 修正后重提整批。",
-      "- 文件批次的每条拒绝记录均含 `line` 与 `reason`；路径冲突另附 `conflicts`（每组含冲突路径点 `conflict` 与参与文件 `files`）。",
-      "- `directory_changes` 列出来源准备已改动的目录，出现在回执或错误的 `public_details.source_operation` 中。工程未提交时，这些目录也已经改变。",
-      "- 错误码 `data.committed_sync_failed` 表示工程已提交，后续同步失败。文件批次的 `source_operation.saved_assets` 给出已保存的新增资产数。先用 `workspace_run` 核对当前工程，不直接重提原批次。",
-      "- 错误码 `runtime.busy` 表示当前工程正有其他写入或批量翻译进行，不要反复盲目重试，待空闲后再提交或告知用户。",
+      "- **`cleared: true`**（含 `partial` 与外部漂移）：`changes/` 已清空，`work/` 与未变数据集快照保留；下次 `workspace_run` 会自动刷新变动分区，基于新快照重写待提交变更。",
+      "- **`cleared: false`**：`changes/` 原样保留；修正未通过记录后重试（文件批次须整批无误）。",
+      "- **`directory_changes`**：出现在回执顶层或错误回执的 `source_operation.directory_changes` 中，列出已改动的磁盘目录；即使工程未提交，这些目录副作用也已生效。",
+      "- **`data.committed_sync_failed`**：工程已提交但后续同步失败（文件批次错误回执的 `source_operation.saved_assets` 给出已保存资产数）；先用 `workspace_run` 核对现状，不要直接重提原批次。",
+      "- **`runtime.busy`**：当前工程正有其他写入或批量翻译进行，待空闲后再提交或告知用户。",
     ].join("\n"),
     executionMode: "sequential",
     parameters: Type.Object({}, { additionalProperties: false }),
-    execute: async (_params, api, context) => {
-      const tool_call_id = api.callId;
-      const signal = context.abortSignal;
-      signal?.throwIfAborted();
-      // 每批开始时确定审批方式，期间修改偏好只影响后续批次。
-      const result = await options.workspace.apply_workspace(
-        options.approval.read_mode() === "auto"
-          ? undefined
-          : async (summary) => {
-              await options.approval.wait_for_decision(tool_call_id, summary, signal);
-            },
-      );
-      return agent_tool_result(result);
+    execute: async (_params, _api, context) => {
+      context.abortSignal?.throwIfAborted();
+      return agent_tool_result(await workspace.apply_workspace());
     },
   });
 }

@@ -8,7 +8,6 @@ import {
   execute_render_image_text_request,
   type WorkspaceRenderImageTextPort,
 } from "../../tools/render-image-text";
-import type { WorkspaceRequest } from "./protocol";
 import { execute_search_request } from "../../search/request";
 import type { SearchPort } from "../../search/schema";
 import { execute_image_request } from "../../tools/emit-image";
@@ -30,12 +29,15 @@ import {
 } from "../../execution/runtime";
 import type { Supervisor } from "../../../../native/supervisor";
 import { read_agent_process_output } from "../../process-output";
-import type { AgentImageOptions } from "../../../../shared/agent-image";
 import { default_native_fs } from "../../../../native/native-fs";
 import type { AppPathService } from "../../../app/app-path-service";
 import type { PackageSource } from "../../package-source";
 import {
   AGENT_WORKSPACE_ENTRY_ENV,
+  type WorkspaceError,
+  type WorkspaceOperation,
+  type WorkspaceRequest,
+  type WorkspaceResponse,
   type AgentWorkspaceRuntimeChildMessage,
   type AgentWorkspaceRuntimeParentMessage,
 } from "./protocol";
@@ -51,7 +53,7 @@ export type AgentWorkspaceRunRequest = AgentExecutionRequest &
     getOutputPaths?: WorkspaceGetOutputPathsPort;
     printPDF?: WorkspacePrintPDFPort;
     inspectSources?: WorkspaceInspectSourcesPort; // 父进程内绑定本次工作区执行，不经过 IPC 序列化
-    emitImage?: (path: string, signal: AbortSignal, options?: AgentImageOptions) => Promise<void>;
+    emitImage?: (path: string, signal: AbortSignal) => Promise<void>;
     doing?: (text: string | null) => Promise<void>; // 本次执行借用会话写入口，不持有状态副本
     packageSource?: (signal: AbortSignal) => Promise<PackageSource>; // 应用共用的默认源查询
   }>;
@@ -83,14 +85,19 @@ export class AgentWorkspaceRunner {
     AppPathService,
     "get_agent_user_skill_dir" | "get_agent_builtin_skill_dir"
   >;
+  private readonly get_skill_directories: () => Readonly<Record<string, string>>; // 每次启动读取最新生效技能目录映射，供 `@lg-skill/*` 与 `ws.skillPath` 使用。
+  private cached_runtime_directory: string | undefined; // 应用随附运行目录固定不变，首次解析后缓存。
+  private cached_builtin_roots: readonly string[] | undefined; // 内置技能目录固定不变，首次解析后缓存。
 
   /** 保存当前应用版本的共享执行环境与技能目录入口。 */
   public constructor(options: {
     execution: AgentExecutionRuntime;
     paths: Pick<AppPathService, "get_agent_user_skill_dir" | "get_agent_builtin_skill_dir">;
+    getSkillDirectories?: () => Readonly<Record<string, string>>;
   }) {
     this.execution = options.execution;
     this.paths = options.paths;
+    this.get_skill_directories = options.getSkillDirectories ?? (() => ({}));
   }
 
   /** 等待 close 后才返回，调用方据此释放工作区互斥。 */
@@ -125,35 +132,32 @@ export class AgentWorkspaceRunner {
     signal.throwIfAborted();
     // 宿主先解析祖先链接，cwd、预加载与模块根使用同一真实位置。
     const workspace_path = default_native_fs.real_path(request.workspacePath);
-    const agent_runtime_directory = default_native_fs.real_path(
+    const agent_runtime_directory = (this.cached_runtime_directory ??= default_native_fs.real_path(
       this.execution.agentRuntimeDirectory,
-    );
+    ));
     const bootstrap_path = path.join(agent_runtime_directory, "bootstrap.mjs");
     const user_skill_directory = this.paths.get_agent_user_skill_dir();
     default_native_fs.make_dir(user_skill_directory); // `ws.userSkillDirectory` 承诺目录存在
-    // 工作区与技能模块可能经逻辑入口或外部链接的真实位置加载，每次 run 都重新解析。
+    this.cached_builtin_roots ??= resolve_optional_real_paths(
+      this.paths.get_agent_builtin_skill_dir(),
+    );
+    // 工作区与用户技能模块可能经逻辑入口或外部链接加载，每次 run 仅重解析可变目录。
     const module_roots = [
       request.workspacePath,
-      path.join(workspace_path, AGENT_WORKSPACE_WORK_ROOT),
-      user_skill_directory,
-      this.paths.get_agent_builtin_skill_dir(),
-    ].flatMap((entry) => {
-      try {
-        return [entry, default_native_fs.real_path(entry)];
-      } catch (error) {
-        // 缺失的子目录或内置技能根不影响工作区执行，后续 run 会重新解析其真实位置。
-        if (error instanceof Error && "code" in error && error.code === "ENOENT") return [entry];
-        throw error;
-      }
-    });
+      workspace_path,
+      ...resolve_optional_real_paths(path.join(workspace_path, AGENT_WORKSPACE_WORK_ROOT)),
+      ...resolve_optional_real_paths(user_skill_directory),
+      ...this.cached_builtin_roots,
+    ];
+    // 脚本与日志共用已创建的目录，直接以写模式打开。
     // 标准异步资源释放在返回或抛错前关闭句柄，第二路打开失败也会释放第一路。
     await using stdout = await default_native_fs.open_file(
       path.join(workspace_path, request.stdoutPath),
-      "a",
+      "w",
     );
     await using stderr = await default_native_fs.open_file(
       path.join(workspace_path, request.stderrPath),
-      "a",
+      "w",
     );
     const launch_options: ForkOptions & { windowsHide: boolean } = {
       execPath: this.execution.nodeExecutable,
@@ -188,8 +192,8 @@ export class AgentWorkspaceRunner {
       scriptPath: request.scriptPath,
       exitCode: process_result.exitCode,
       signal: process_result.signal,
-      stdout: read_agent_process_output(workspace_path, request.stdoutPath),
-      stderr: read_agent_process_output(workspace_path, request.stderrPath),
+      stdout: read_agent_process_output(workspace_path, request.stdoutPath, "stdout"),
+      stderr: read_agent_process_output(workspace_path, request.stderrPath, "stderr"),
     };
     if (process_result.failure !== undefined)
       throw new AgentWorkspaceRunError(process_result.failure, execution);
@@ -236,76 +240,70 @@ export class AgentWorkspaceRunner {
           if (error !== null) terminate(error);
         });
       };
+      /** 按操作种类受编译期约束穷尽分发，新增协议操作时自动检出遗漏。 */
+      const request_handlers: {
+        [K in WorkspaceOperation]: (
+          id: number,
+          request: WorkspaceRequest<K>,
+          request_signal: AbortSignal,
+        ) => Promise<WorkspaceResponse<K>> | WorkspaceResponse<K>;
+      } = {
+        acquire_resource: async (id, request, request_signal) => {
+          const { resource } = request;
+          if (
+            resource !== "npm" &&
+            resource !== "uv" &&
+            resource !== "gpu" &&
+            resource !== "models"
+          )
+            throw new Error("Invalid workspace resource.");
+          const release = await this.execution.acquire_resource(owner, resource, request_signal);
+          if (request_signal.aborted) {
+            release();
+            throw request_signal.reason;
+          }
+          leases.set(id, release);
+          return id;
+        },
+        release_resource: (_id, request) => {
+          leases.get(request.lease)?.();
+          leases.delete(request.lease);
+          return null;
+        },
+        search: (_id, request, request_signal) =>
+          execute_search_request(request, request_signal, run_request.search),
+        doing: (_id, request, request_signal) =>
+          execute_doing_request(request, request_signal, run_request.doing),
+        emit_image: (_id, request, request_signal) =>
+          execute_image_request(request, request_signal, run_request.emitImage),
+        resolve_package_source: (_id, _request, request_signal) => {
+          if (!run_request.packageSource) throw new Error("Package source unavailable.");
+          return run_request.packageSource(request_signal);
+        },
+        get_output_paths: (_id, request, request_signal) =>
+          execute_get_output_paths_request(request, request_signal, run_request.getOutputPaths),
+        generate_files: (_id, request, request_signal) =>
+          execute_generate_files_request(request, request_signal, run_request.generateFiles),
+        render_image_text: (_id, request, request_signal) =>
+          execute_render_image_text_request(request, request_signal, run_request.renderImageText),
+        print_pdf: (_id, request, request_signal) =>
+          execute_print_pdf_request(request, request_signal, run_request.printPDF),
+        inspect_sources: (_id, request, request_signal) =>
+          execute_inspect_sources_request(request, request_signal, run_request.inspectSources),
+      };
       /** 参数在父进程信任边界收窄后才交给宿主能力。 */
-      const handle_request = (id: number, request: WorkspaceRequest): void => {
+      const handle_request = <K extends WorkspaceOperation>(
+        id: number,
+        request: WorkspaceRequest<K> & { kind: K },
+      ): void => {
         if (requests.has(id)) throw new Error("Workspace runtime reused a request id.");
         const controller = new AbortController();
         requests.set(id, controller);
-        // 生命周期归 runner，参数校验与业务执行归具体工具。
-        const execute = async () => {
-          if (request.kind === "acquire_resource") {
-            const { resource } = request;
-            if (
-              resource !== "npm" &&
-              resource !== "uv" &&
-              resource !== "gpu" &&
-              resource !== "models"
-            )
-              throw new Error("Invalid workspace resource.");
-            const release = await this.execution.acquire_resource(
-              owner,
-              resource,
-              controller.signal,
-            );
-            if (controller.signal.aborted) {
-              release();
-              throw controller.signal.reason;
-            }
-            leases.set(id, release);
-            return id;
-          }
-          if (request.kind === "release_resource") {
-            leases.get(request.lease)?.();
-            leases.delete(request.lease);
-            return null;
-          }
-          if (request.kind === "search")
-            return execute_search_request(request, controller.signal, run_request.search);
-          if (request.kind === "doing")
-            return execute_doing_request(request, controller.signal, run_request.doing);
-          if (request.kind === "emit_image")
-            return await execute_image_request(request, controller.signal, run_request.emitImage);
-          if (request.kind === "resolve_package_source") {
-            if (!run_request.packageSource) throw new Error("Package source unavailable.");
-            return run_request.packageSource(controller.signal);
-          }
-          if (request.kind === "get_output_paths")
-            return execute_get_output_paths_request(
-              request,
-              controller.signal,
-              run_request.getOutputPaths,
-            );
-          if (request.kind === "generate_files")
-            return execute_generate_files_request(
-              request,
-              controller.signal,
-              run_request.generateFiles,
-            );
-          if (request.kind === "render_image_text_page")
-            return execute_render_image_text_request(
-              request,
-              controller.signal,
-              run_request.renderImageText,
-            );
-          if (request.kind === "print_pdf")
-            return execute_print_pdf_request(request, controller.signal, run_request.printPDF);
-          if (request.kind === "inspect_sources")
-            return execute_inspect_sources_request(
-              request,
-              controller.signal,
-              run_request.inspectSources,
-            );
-          throw new Error("Invalid workspace request.");
+        const execute = async (): Promise<WorkspaceResponse> => {
+          if (!Object.hasOwn(request_handlers, request.kind))
+            throw new Error("Invalid workspace request.");
+          const kind: K = request.kind;
+          return await request_handlers[kind](id, request, controller.signal);
         };
         const operation = execute()
           .then(
@@ -318,21 +316,7 @@ export class AgentWorkspaceRunner {
               send({
                 type: "response",
                 id,
-                result: {
-                  ok: false,
-                  error: is_app_error(error)
-                    ? {
-                        code: error.code,
-                        message: error.message,
-                        ...(Object.keys(error.public_details).length === 0
-                          ? {}
-                          : { public_details: error.public_details }),
-                      }
-                    : {
-                        code: "runtime.internal_invariant",
-                        message: error instanceof Error ? error.message : String(error),
-                      },
-                },
+                result: { ok: false, error: format_ipc_error(error) },
               });
             },
           )
@@ -392,6 +376,7 @@ export class AgentWorkspaceRunner {
             agentRuntimeDirectory: agent_runtime_directory,
             agentNpmCliDirectory: this.execution.agentNpmCliDirectory,
             moduleRoots: module_roots,
+            skillDirectories: this.get_skill_directories(),
             uv: this.execution.uv,
             modelsDirectory: this.execution.modelsDirectory,
           });
@@ -407,5 +392,55 @@ export class AgentWorkspaceRunner {
       void supervision.catch(() => {});
       if (signal.aborted) abort_listener();
     });
+  }
+}
+
+// 仅将明确的文件系统 IO 错误码映射为公开文件错误，避免把网络或进程异常误判为文件 IO 失败。
+const FILE_IO_ERRNO_CODES = new Set([
+  "EACCES",
+  "EPERM",
+  "EISDIR",
+  "ENOTDIR",
+  "EEXIST",
+  "ENOSPC",
+  "EBUSY",
+  "EMFILE",
+  "ENFILE",
+  "ENAMETOOLONG",
+  "EROFS",
+  "EIO",
+  "ELOOP",
+]);
+
+/** 将宿主请求异常归一为 IPC 公开错误结构：保留 `AppError`，并将文件系统 errno 归为公开文件错误。 */
+function format_ipc_error(error: unknown): WorkspaceError {
+  if (is_app_error(error)) {
+    return {
+      code: error.code,
+      message: error.message,
+      ...(Object.keys(error.public_details).length === 0
+        ? {}
+        : { public_details: error.public_details }),
+    };
+  }
+  const system = error instanceof Error ? (error as NodeJS.ErrnoException) : null;
+  if (typeof system?.code === "string" && typeof system.syscall === "string") {
+    if (system.code === "ENOENT") return { code: "file.not_found", message: system.message };
+    if (FILE_IO_ERRNO_CODES.has(system.code))
+      return { code: "file.io_failed", message: system.message };
+  }
+  return {
+    code: "runtime.internal_invariant",
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
+/** 同时返回逻辑入口与真实路径；缺失的可选目录仅保留逻辑入口。 */
+function resolve_optional_real_paths(entry: string): string[] {
+  try {
+    return [entry, default_native_fs.real_path(entry)];
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [entry];
+    throw error;
   }
 }

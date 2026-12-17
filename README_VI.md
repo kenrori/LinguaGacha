@@ -1,0 +1,123 @@
+<div align=center>
+  <img width="640px"  alt="hero-wide-v1" src="https://github.com/user-attachments/assets/ca23dd6d-a676-4c6b-a33e-0a2687bff534" />
+</div>
+<div align=center>
+  <img src="https://img.shields.io/github/v/release/neavo/LinguaGacha"/>   <img src="https://img.shields.io/github/stars/neavo/LinguaGacha"/>
+</div>
+<p align='center'>AGENT Harness Dịch Thuật Toàn Năng · Một Bấm · Chất Lượng Cao · Mọi Định Dạng</p>
+<p align='center'>Truyện Tranh Game Âm Thanh &amp; Video Sách Điện Tử · PDF EPUB ASMR MANGA COMIC RPGGAME GALGAME</p>
+
+## 🌍 README
+- [ [中文](./README.md) | [English](./README_EN.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Deutsch](./README_DE.md) | [Português](./README_PT.md) | [Tiếng Việt](./README_VI.md) ]
+
+## 📢 Tổng quan
+- [LinguaGacha](https://github.com/neavo/LinguaGacha) (/ˈlɪŋɡwə ˈɡɑːtʃə/), `AGENT Harness` thế hệ mới chuyên biệt cho dịch thuật　　👉👉 [Video giới thiệu](https://www.bilibili.com/video/BV1b1C2zgENi) 👈👈
+- `Một bấm`
+  - Đưa bản gốc vào, nhận ngay bản dịch
+  - Tự động dịch qua lại giữa nhiều ngôn ngữ mà không cần can thiệp thủ công
+- `Chất lượng cao`
+  - Xuất bản tự do, không giới hạn
+  - Tinh chỉnh riêng cho từng loại nội dung để đạt chất lượng dịch tốt nhất
+  - Quản lý thuật ngữ và rà soát thông minh, chỉ cần trò chuyện đơn giản để điều chỉnh bản dịch đúng ý bạn
+- `Toàn năng`
+  - Nhập vai, hóa thân thành nhân vật nguyên tác ở bất kỳ thời điểm nào để tiếp nối cốt truyện
+  - Nội dung nào cũng dịch được — truyện tranh, game, sách điện tử, âm thanh & video — chỉ có điều bạn chưa nghĩ tới, không có gì không dịch được
+
+> <img width="1600" alt="Chủ đề sáng" src="https://raw.githubusercontent.com/wiki/neavo/LinguaGacha/assets/light.jpg" />
+
+> <img width="1600" alt="Chủ đề tối" src="https://raw.githubusercontent.com/wiki/neavo/LinguaGacha/assets/dark.jpg" />
+
+> [!IMPORTANT]
+> - Khi đăng tải tác phẩm được dịch bằng [LinguaGacha](https://github.com/neavo/LinguaGacha), bạn phải ghi nhận [LinguaGacha](https://github.com/neavo/LinguaGacha) ở vị trí nổi bật!
+> - Tác giả bảo lưu mọi quyền. Mã nguồn chỉ được cung cấp để tham khảo. Nghiêm cấm mọi hình thức tích hợp, chỉnh sửa, phân phối, bán lại hoặc phát triển phái sinh!
+
+## ✨ Minh họa (Dịch hoàn toàn tự động, không cần can thiệp thủ công)
+<table>
+  <tbody>
+    <tr><td><details open><summary><b>🗯️ Truyện tranh</b></summary><br><img width="1280" alt="Hình ảnh" src="https://raw.githubusercontent.com/wiki/neavo/LinguaGacha/assets/image.jpg" /></details></td></tr>
+    <tr><td><details open><summary><b>🎬 Video</b></summary><br><img width="1280" alt="Video" src="https://raw.githubusercontent.com/wiki/neavo/LinguaGacha/assets/video.jpg" /></details></td></tr>
+    <tr><td><details open><summary><b>🎧 Âm thanh</b></summary><br><img width="1280" alt="Âm thanh" src="https://raw.githubusercontent.com/wiki/neavo/LinguaGacha/assets/audio.jpg" /></details></td></tr>
+    <tr><td><details open><summary><b>🎮 Game</b></summary><br><img width="1280" alt="Game" src="https://raw.githubusercontent.com/wiki/neavo/LinguaGacha/assets/game.jpg" /></details></td></tr>
+    <tr><td><details open><summary><b>📚 Sách điện tử</b></summary><br><img width="1280" alt="Sách điện tử" src="https://raw.githubusercontent.com/wiki/neavo/LinguaGacha/assets/book.png" /></details></td></tr>
+  </tbody>
+</table>
+
+> [!TIP]
+> Về lý thuyết, mọi định dạng tệp, loại nội dung và engine game đều có thể dịch được, bao gồm nhưng không giới hạn ở danh sách sau:
+
+- Phụ đề
+  - `.srt` `.ass` `.ssa` `.vtt` `.lrc`
+- Tài liệu & Sách điện tử
+  - `.md` `.txt` `.pdf` `.epub` `.xlsx`
+- Truyện tranh & Hình ảnh
+  - `Manga` `Truyện tranh Âu Mỹ` `Đen trắng` `Màu` `Chữ ngang` `Chữ dọc`
+- Âm thanh & Video
+  - `ASMR` `Anime` `Phim ảnh` `Truyện tranh động`
+- Engine game
+  - `MTool` `Tyrano` `Godot` `RenPy` `WOLFRPG` `GALGAME` `RPGMAKER` `ACTION GAME MAKER`
+  - `Unity` `Naninovel` `Kirikiri` `SRPG Studio` `RPG Developer Bakin` `RealLive` `Escude`
+  - `Bruns` `YU-RIS` `Selene` `Artemis` `LiveMaker`
+
+## 🛸 Quy trình cơ bản
+- Tải ứng dụng từ [trang Releases](https://github.com/neavo/LinguaGacha/releases)
+  - Windows:
+    - Tải `*_Windows_x64.zip` hoặc `*_Windows_arm64.zip` tùy theo loại CPU của bạn
+    - Giải nén và nhấp đúp vào `app.exe` để khởi chạy
+  - <details>
+    <summary>macOS:</summary>
+    - Tải `*_macOS_x64.dmg` hoặc `*_macOS_arm64.dmg` tùy theo loại CPU của bạn
+    - Kéo ứng dụng vào thư mục Applications, khoan hãy mở
+    - Mở Terminal, nhập `sudo xattr -rd com.apple.quarantine /Applications/LinguaGacha.app` rồi nhấn Enter
+    - Nhập mật khẩu hệ thống, đóng Terminal, sau đó bạn có thể mở bình thường
+    </details>
+  - <details>
+    <summary>Linux:</summary>
+    - Tải `*_Linux_x64.AppImage` hoặc `*_Linux_arm64.AppImage` tùy theo loại CPU của bạn
+    - Cấp quyền thực thi bằng `chmod +x LinguaGacha*.AppImage`
+    - Chạy `./LinguaGacha*.AppImage`
+    </details>
+- Chuẩn bị một API mô hình AI đáng tin cậy, ví dụ như [ [DeepSeek](docs/HUONG_DAN_VI.md#m83) ]
+- Mở ứng dụng, kéo `tệp hoặc thư mục cần dịch` vào ô nhập của `AGENT` rồi nhấn Enter!
+
+## 📝 Hướng dẫn sử dụng
+
+**[Mở cẩm nang tiếng Việt · 22 chủ đề](docs/HUONG_DAN_VI.md)**
+
+- **Bắt đầu**
+  - [Hướng dẫn cơ bản](docs/HUONG_DAN_VI.md#m81)　`👈 Hướng dẫn từng bước, người mới nên đọc`
+  - [Quản lý mô hình](docs/HUONG_DAN_VI.md#m82)　　[DeepSeek](docs/HUONG_DAN_VI.md#m83)　　[Định dạng tệp được hỗ trợ](docs/HUONG_DAN_VI.md#m84)
+- **Tính năng**
+  - [AGENT](docs/HUONG_DAN_VI.md#m86)　　[Hiệu đính](docs/HUONG_DAN_VI.md#m87)　　[Thuật ngữ](docs/HUONG_DAN_VI.md#m88)　　[Bảo vệ văn bản](docs/HUONG_DAN_VI.md#m89)　　[Thay thế văn bản](docs/HUONG_DAN_VI.md#m90)
+  - [Prompt tùy chỉnh](docs/HUONG_DAN_VI.md#m91)　　[Cài đặt chức năng](docs/HUONG_DAN_VI.md#m92)　　[Tối ưu MTool](docs/HUONG_DAN_VI.md#m93)　　[Chế độ CLI](docs/HUONG_DAN_VI.md#m94)　　[Tính năng nâng cao](docs/HUONG_DAN_VI.md#m95)
+- **Thực hành tốt nhất**
+  - [Thực hành tốt nhất để dịch Âm thanh & Video chất lượng cao](docs/HUONG_DAN_VI.md#m96)
+  - [Thực hành tốt nhất để dịch Truyện tranh & Hình ảnh chất lượng cao](docs/HUONG_DAN_VI.md#m97)
+  - [Thực hành tốt nhất để dịch game Godot Engine](docs/HUONG_DAN_VI.md#m98)
+  - [Thực hành tốt nhất để dịch game RenPy Engine](docs/HUONG_DAN_VI.md#m99)
+  - [Thực hành tốt nhất để dịch game Tyrano Engine](docs/HUONG_DAN_VI.md#m100)
+  - [Thực hành tốt nhất để dịch game WOLFRPG Engine](docs/HUONG_DAN_VI.md#m101)
+  - [Thực hành tốt nhất để dịch game RPGMAKER Engine](docs/HUONG_DAN_VI.md#m102)
+- Bạn có thể xem thêm chi tiết từng tính năng trên [Wiki](https://github.com/neavo/LinguaGacha/wiki)
+
+## 📅 Cập nhật gần đây
+- 20261215 v0.150.0
+  - Cải tiến quy trình dịch `truyện tranh (hình ảnh)` [#1217](../../issues/1217)
+    - Tăng tốc độ xử lý
+    - Xóa chữ hiệu quả hơn
+    - Cải thiện việc dàn chữ, hỗ trợ `đặt chữ theo góc nghiêng` và các kiểu bố trí khác
+  - Cải thiện khả năng tương thích khi tăng tốc bằng `GPU`
+  - Cải thiện khả năng tương thích với các trò chơi phát triển bằng `Unity`
+  - Cập nhật phông chữ `LGBaseFont` của ứng dụng để hỗ trợ các ngôn ngữ trên toàn thế giới
+
+## ❓ Câu hỏi thường gặp
+- Có thể dịch mà không dùng `AGENT` không\
+  Với các định dạng có sẵn như tệp văn bản và phụ đề, bạn có thể dịch hàng loạt trực tiếp trong `Bàn làm việc` hoặc dùng dòng lệnh. [Xem các bước](docs/HUONG_DAN_VI.md#m85)
+
+- Có thể giữ lại bản dịch đã có sau khi game hoặc tệp cập nhật không\
+  Trong dự án cũ, hãy dùng `Cập nhật tệp` trong `AGENT` để giữ lại các bản dịch đã hoàn thành, rồi dịch phần nội dung mới hoặc thay đổi. [Xem các bước](docs/HUONG_DAN_VI.md#m85)
+
+## 😥 Hỗ trợ & Phản hồi
+- Nhật ký khi chạy được lưu trong thư mục `log`
+- Vui lòng đính kèm tệp nhật ký liên quan khi báo lỗi
+- Bạn cũng có thể tham gia cộng đồng để thảo luận và góp ý:
+  - Discord - https://discord.gg/pyMRBGse75

@@ -18,13 +18,21 @@ export const ja_jp_model_page = {
   },
   title: "モデル管理",
   category: {
-    search: { description: "内蔵のウェブ検索プロバイダー" },
-    llm_preset: { description: "アプリに組み込まれた専用モデルプロバイダー" },
-    llm_user: { description: "自分で管理する汎用モデルプロバイダー" },
+    search: {
+      description:
+        "内蔵のウェブ検索プロバイダーで、AGENT にウェブ上の情報を検索する能力を付与します",
+    },
+    llm_preset: {
+      description: "アプリに組み込まれた専用モデルプロバイダーで、{USAGES} として使用できます",
+    },
+    llm_user: {
+      description: "自分で管理する汎用モデルプロバイダーで、{USAGES} として使用できます",
+    },
   },
   action: {
     open_download_page: "ダウンロードページを開く",
     settings: "設定",
+    docs: "ドキュメント",
     reset: "リセット",
     delete: "削除",
     delete_model: "モデルを削除",
@@ -73,7 +81,6 @@ export const ja_jp_model_page = {
     test_failed: "モデルのテストに失敗しました。しばらくしてから再試行してください …",
   },
   fields: {
-    docs: { title: "公式ドキュメント" },
     protocol: {
       title: "API プロトコル",
       description: "このプロバイダーで使用するリクエストプロトコル",

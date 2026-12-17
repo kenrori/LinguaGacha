@@ -17,7 +17,7 @@ export const zh_cn_app = {
   model: {
     catalog_updated: "模型数据库已更新",
     antigravity_risk_notice:
-      "应用通过 ACP 协议直接调用本机 Antigravity CLI …\n完全遵循 Google ToS 实现，没有任何的逆向或者注入行为 …\n但是考虑到误判等情况，LinguaGacha 无法保证这一定是安全的 …\n怕别用，用别怕 …!",
+      "通过 ACP 协议直接调用本机 Antigravity CLI，这完全符合 Google ToS 的要求，但考虑到误判等情况，我们无法保证一定是安全的 …\n强烈建议不要将 Antigravity 模型设为 <translation>翻译模型</translation> …!\n怕别用，用别怕 …!",
     group: { search: "搜索供应商", llm_preset: "预设供应商", llm_user: "我的供应商" },
     usage: {
       agent_search: "搜索模型",
@@ -28,8 +28,9 @@ export const zh_cn_app = {
       agent_description: "任务流程的主控模型",
       agent_batch_translation_description: "批量翻译时使用的模型，由主控模型判断使用时机",
       agent_media_description:
-        "音视频识别时使用的模型，由主控模型判断使用时机\n请注意，大多数模型不支持音视频输入，推荐使用 gemini 与 doubao-seed-lite",
+        "音视频识别时使用的模型，由主控模型判断使用时机\n请注意，大多数模型不支持音视频输入，推荐使用 Google Gemini 系列",
       follow: "跟随主控模型",
+      unset: "未设置",
     },
     selection: {
       label: "选择模型",
@@ -78,6 +79,7 @@ export const zh_cn_app = {
     name_required: "名称不能为空",
     invalid_file_name: "文件名中包含非法的字符 …",
     activate_link: "处理链接失败 …",
+    loading: "加载中 …",
     load_failed: "加载失败 …",
     refresh_failed: "刷新失败 …",
     query_failed: "查询失败 …",
@@ -183,12 +185,10 @@ export const zh_cn_app = {
     workbench: "工作台",
     quality: "翻译质量",
     more: "更多",
-    close_chat: "关闭对话",
-    close_chat_confirm: "是否确认关闭对话 …?",
     reveal_path: "打开文件目录",
     remove_recent: "从列表移除",
     remove_confirm: "是否确认关闭工程并从最近列表移除 …?",
-    close_busy: "工程有任务正在收尾或运行",
+    project_busy: "工程有任务正在收尾或运行",
     files: "文件",
   },
   navigation_action: {

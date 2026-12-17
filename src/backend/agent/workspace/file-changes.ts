@@ -1,7 +1,6 @@
 import path from "node:path";
 import type { ParsedAgentWorkspaceChanges } from "./changes";
 import type { ProjectContentService } from "../../project/project-content-service";
-import type { AgentWorkspaceRejectedChange } from "../../project/agent-workspace-write";
 import { resolve_project_file_layout } from "../../project/project-file-layout";
 import { is_app_error } from "../../../shared/error";
 import {
@@ -11,7 +10,7 @@ import {
   type SourceFilePathEntry,
 } from "../../../shared/project/project-asset-paths";
 
-/** 文件批次先完整预演，任何拒绝都阻止审批与来源准备。 */
+/** 文件批次先完整预演，任何拒绝都阻止来源准备与提交。 */
 export async function preview_file_changes(args: {
   parsed: ParsedAgentWorkspaceChanges;
   current: readonly { path: string; file_type: string }[];
@@ -19,20 +18,22 @@ export async function preview_file_changes(args: {
   resolve: (source: string) => string;
   inspect: ProjectContentService["inspect_sources"];
   inspect_create: ProjectContentService["inspect_file_create"];
-}): Promise<{
-  files: ParsedAgentWorkspaceChanges["files"];
-  rejected: AgentWorkspaceRejectedChange[];
-  created: number;
-}> {
+}) {
   const { parsed } = args;
   const rejected = [...parsed.rejected];
   const files = {
     ...parsed.files,
-    replaces: parsed.files.replaces.map((entry) => ({ ...entry })),
-    creates: parsed.files.creates.map((entry) => ({ ...entry })),
+    replaces: parsed.files.replaces.map((entry) => ({
+      ...entry,
+      original_source_path: entry.source_path,
+    })),
+    creates: parsed.files.creates.map((entry) => ({
+      ...entry,
+      original_source_path: entry.source_path,
+    })),
   };
   const other = [
-    ...(["knowledge", "items", "prompts"] as const).flatMap((scope) =>
+    ...(["items", "prompts", "quality_rules"] as const).flatMap((scope) =>
       parsed.batch[scope].map((row) => ({ scope, op: "update" as const, line: row.line })),
     ),
     ...Object.values(parsed.batch.quality).flatMap((group) =>
@@ -51,7 +52,7 @@ export async function preview_file_changes(args: {
     ...other.map((row) => ({
       ...row,
       reason: "invalid_change" as const,
-      message: "文件变更需单独提交。",
+      message: "文件变更仅可附带工程知识更新，不能混入其他内容变更。",
     })),
   );
   // 拒绝定位保留原始输入路径，提交参数再解析成本机路径。
@@ -124,7 +125,7 @@ export async function preview_file_changes(args: {
         : asset_records.get(row.file_path)!;
     if (same.length > 1) rejected.push({ ...row, scope: "files", reason: "merge_conflict" });
   }
-  if (rejected.length) return { files, rejected, created: 0 };
+  if (rejected.length) return { files, rejected };
   // 显式目标重复时无需读取来源，拒绝定位保留调用方输入。
   const explicit_targets = new Map<string, typeof create_records>();
   for (const row of create_records) {
@@ -153,7 +154,7 @@ export async function preview_file_changes(args: {
         ...details,
       });
   }
-  if (rejected.length) return { files, rejected, created: 0 };
+  if (rejected.length) return { files, rejected };
 
   let occupied;
   try {
@@ -182,7 +183,7 @@ export async function preview_file_changes(args: {
         ...(Array.isArray(details["conflicts"]) ? { conflicts: details["conflicts"] } : {}),
       })),
     );
-    return { files, rejected, created: 0 };
+    return { files, rejected };
   }
   const candidates: (SourceFilePathEntry & { line: number })[] = [];
   for (const [index, row] of files.creates.entries()) {
@@ -260,11 +261,11 @@ export async function preview_file_changes(args: {
         op: "replace",
         line: row.line,
         file_path: row.file_path,
-        source_path: row.source_path,
+        source_path: row.original_source_path,
         reason: "source_failed",
         message: String(error),
       });
     }
   }
-  return { files, rejected, created: candidates.length };
+  return { files, rejected };
 }

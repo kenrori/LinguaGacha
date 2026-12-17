@@ -1,8 +1,9 @@
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, copyFileSync, renameSync, existsSync, writeFileSync, rmSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import {
+  AGENT_IMAGE_MAX_EDGE,
   IMAGE_STATE_MEMBER,
   read_image_package_manifest,
   read_image_font_sizes,
@@ -12,6 +13,7 @@ import {
   select_image_regions,
 } from "@lg/image";
 import { pixels } from "./inference.mjs";
+
 /** 局部排版变更整册发布，中途失败保留旧清单。 */
 function save_book(root, book) {
   const file = path.join(root, IMAGE_STATE_MEMBER);
@@ -24,8 +26,8 @@ function save_book(root, book) {
   }
 }
 
-/** 整册共享识别会话。选字前只生成原稿、候选区域和预览。 */
-export async function scan(sources, directory, device = "gpu") {
+/** 整册共享识别会话。选字前只生成原稿与候选区域。 */
+export async function scan(sources, directory, device = "auto") {
   if (sources.length === 0) throw new Error("At least one source image is required");
   const target = path.resolve(directory);
   if (existsSync(target)) throw new Error("Image work directory already exists");
@@ -51,13 +53,7 @@ export async function scan(sources, directory, device = "gpu") {
     const scanned = await pixels("scan", { pages: pageSpecs, output: stage }, device);
     if (scanned.pages.length !== pageSpecs.length) throw new Error("Invalid image scan result");
     renameSync(stage, target);
-    return {
-      directory: target,
-      pages: scanned.pages.map((page) => ({
-        ...page,
-        preview: path.join(target, "diagnostics", path.basename(page.preview)),
-      })),
-    };
+    return { directory: target, ...scanned };
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
@@ -75,9 +71,56 @@ export async function inspectGroup(directory, target, output) {
   });
 }
 
+/** 输出带 0~1000 归一化刻度网格与区域掩码轮廓的整页定位参考图（不依赖 scanDir）。 */
+export async function inspect_page(directory, target, output) {
+  const preview = path.resolve(output);
+  if (path.extname(preview).toLowerCase() !== ".png" || existsSync(preview))
+    throw new Error("Page preview requires a new PNG path");
+  return pixels("inspect_page", {
+    ...target,
+    root: path.resolve(directory, "package"),
+    maxEdge: AGENT_IMAGE_MAX_EDGE,
+    output: preview,
+  });
+}
+
+/** 在既有准备目录上批量执行多边形掩码编辑、按需补消字与漏检区域新建，原子发布新准备目录。 */
+export async function edit_regions(directory, edits, output, options = {}) {
+  if (!Array.isArray(edits) || edits.length === 0)
+    throw new Error("Expected a non-empty list of region edits");
+  const { device = "auto" } = options;
+  const previousRoot = path.resolve(directory);
+  const previousPackage = path.join(previousRoot, "package");
+  read_image_package_manifest(previousPackage); // 提前拦截非法源目录。
+
+  const target = path.resolve(output);
+  if (existsSync(target)) throw new Error("Image package work directory already exists");
+  const stage = path.join(path.dirname(target), `.${path.basename(target)}-${randomUUID()}`);
+  const packageDirectory = path.join(stage, "package");
+  try {
+    await mkdir(stage, { recursive: true });
+    await cp(previousPackage, packageDirectory, { recursive: true });
+    const partitionFile = path.join(previousRoot, "partitions.json");
+    if (existsSync(partitionFile)) copyFileSync(partitionFile, path.join(stage, "partitions.json"));
+    const edited = await pixels("edit_regions", { root: packageDirectory, edits }, device);
+    const { book } = read_image_package_manifest(packageDirectory); // 合并编辑后校验整包契约与页序。
+    renameSync(stage, target);
+    return {
+      directory: target,
+      pages: book.pages.length,
+      items: select_image_regions(book).size,
+      created: edited.created,
+      updated: edited.updated,
+      ...(edited.runtime ? { runtime: edited.runtime } : {}),
+    };
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
 /** 纠正一个气泡组，生成可原子替换的完整资产。 */
 export async function repartition(directory, correction, previous, output, options = {}) {
-  return prepare_book(directory, [], output, { ...options, update: previous }, correction);
+  return prepare_book(directory, [], output, options, { correction, previous });
 }
 
 /** 子格编号保留原气泡组编号及分隔符。 */
@@ -85,9 +128,11 @@ function region_in_group(regionId, group) {
   return regionId === group || regionId.startsWith(group + "-");
 }
 
-/** 按原稿身份合并补做结果，整册落盘后一次发布。 */
-export async function prepare_book(directory, selected, output, options = {}, correction) {
-  const { device = "gpu", update } = options;
+/** 首次从扫描结果准备全册，或在重分格时合并目标组改动后整册原子发布。 */
+export async function prepare_book(directory, selected, output, options = {}, repair) {
+  const { device = "auto" } = options;
+  const correction = repair?.correction;
+  const update = repair?.previous;
   const root = path.resolve(directory);
   const target = path.resolve(output);
   if (existsSync(target)) throw new Error("Image package work directory already exists");
@@ -120,31 +165,15 @@ export async function prepare_book(directory, selected, output, options = {}, co
         (part) => part.pageId !== correction.pageId || part.group !== correction.group,
       );
       partitions.push(correction);
-    } else if (previous && !selected.length) throw new Error("No image patch selected for update");
+    }
 
-    const previousPages = new Map(
-      previous ? previous.book.pages.map((page) => [page.pageId, page]) : [],
-    );
-    const requested = selected.flatMap((pick) => {
-      const region = previousPages
-        .get(pick.pageId)
-        ?.regions.find(({ regionId }) => regionId === pick.regionId);
-      return region?.parts
-        ? region.parts.map((regionId) => ({
-            pageId: pick.pageId,
-            regionId,
-            ...(pick.contour ? { contour: true } : {}),
-          }))
-        : [pick];
-    });
     const prepared = await pixels(
       "prepare",
       {
         root,
         output: packageDirectory,
-        selected: requested,
+        selected,
         partitions,
-        variants: !previous || correction !== undefined,
         ...(previousDirectory ? { previous: previousDirectory } : {}),
         ...(correction && targetPage
           ? {
@@ -159,7 +188,7 @@ export async function prepare_book(directory, selected, output, options = {}, co
     );
     let { records } = prepared;
     let book = { bookId: previous ? previous.book.bookId : randomUUID(), pages: prepared.pages };
-    if (previous && previousDirectory) {
+    if (previous && previousDirectory && correction) {
       const pages = new Map(book.pages.map((page) => [page.pageId, page]));
       if (pages.size !== previous.book.pages.length)
         throw new Error("Image update requires the same scan");
@@ -171,19 +200,11 @@ export async function prepare_book(directory, selected, output, options = {}, co
         const replacements = new Map(next.regions.map((region) => [region.regionId, region]));
         const retained = [];
         for (const region of page.regions) {
-          if (page.pageId === correction?.pageId && affected.has(region.regionId)) continue;
-          const replacement = replacements.get(region.regionId);
-          // 局部补做沿用排版区域。未重算的补丁与覆盖掩码一起复制。
+          if (page.pageId === correction.pageId && affected.has(region.regionId)) continue;
           const members = region.parts
             ? []
             : [image_layout_area_path(page.pageId, region.regionId)];
-          if (replacement) {
-            replacements.delete(region.regionId);
-            region.patch = replacement.patch;
-            region.backgroundColor = replacement.backgroundColor;
-          } else if (region.patch) {
-            members.push(region.patch.path, region.patch.mask);
-          }
+          if (region.patch) members.push(region.patch.path, region.patch.mask);
           for (const member of members) {
             const destination = path.join(packageDirectory, member);
             await mkdir(path.dirname(destination), { recursive: true });
@@ -191,28 +212,25 @@ export async function prepare_book(directory, selected, output, options = {}, co
           }
           retained.push(region);
         }
-        if (page.pageId === correction?.pageId) {
+        if (page.pageId === correction.pageId) {
           const start = page.regions.findIndex(({ regionId }) => affected.has(regionId));
           retained.splice(start, 0, ...replacements.values());
-        } else if (replacements.size) throw new Error("Image patch update contains a new region");
+        }
         page.regions = retained;
       }
-      if (correction) {
-        const oldRecords = new Map();
-        for (const record of previous.records)
-          if (record.pageId === correction.pageId && affected.has(record.regionId))
-            oldRecords.set(record.regionId, record);
-        records = records.map((record) => oldRecords.get(record.regionId) ?? record);
-        let inserted = false;
-        const replacements = records;
-        records = previous.records.flatMap((record) => {
-          if (record.pageId !== correction.pageId || !affected.has(record.regionId))
-            return [record];
-          if (inserted) return [];
-          inserted = true;
-          return replacements;
-        });
-      } else records = previous.records;
+      const oldRecords = new Map();
+      for (const record of previous.records)
+        if (record.pageId === correction.pageId && affected.has(record.regionId))
+          oldRecords.set(record.regionId, record);
+      records = records.map((record) => oldRecords.get(record.regionId) ?? record);
+      let inserted = false;
+      const replacements = records;
+      records = previous.records.flatMap((record) => {
+        if (record.pageId !== correction.pageId || !affected.has(record.regionId)) return [record];
+        if (inserted) return [];
+        inserted = true;
+        return replacements;
+      });
       book = previous.book;
     }
     read_image_book(book, records); // 补做结果只携带目标区域，合并后才校验整包。
@@ -232,6 +250,7 @@ export async function prepare_book(directory, selected, output, options = {}, co
       directory: target,
       pages: book.pages.length,
       items: select_image_regions(book).size,
+      ...(prepared.runtime ? { runtime: prepared.runtime } : {}),
     };
   } finally {
     await rm(stage, { recursive: true, force: true });
@@ -268,4 +287,41 @@ export function set_image_font_sizes(directory, fontSizes) {
     }
   }
   save_book(root, book);
+}
+
+/** 先核对整批区域目标与包契约，再一次原子保存清单。 */
+function update_image_regions(directory, updates, label, apply) {
+  if (!Array.isArray(updates)) throw new Error(`Invalid image ${label}`);
+  const root = path.resolve(directory, "package");
+  const { book, records } = read_image_package_manifest(root);
+  const targets = new Map(
+    book.pages.flatMap((page) =>
+      page.regions.map((region) => [page.pageId + "/" + region.regionId, region]),
+    ),
+  );
+  for (const item of updates) {
+    if (!item || typeof item !== "object") throw new Error(`Invalid image ${label}`);
+    const key = item.pageId + "/" + item.regionId;
+    const region = targets.get(key);
+    if (!targets.delete(key)) throw new Error(`Unknown or duplicate image ${label} target`);
+    apply(region, item);
+  }
+  read_image_book(book, records); // 复用包契约校验修改后的字段类型与取值范围。
+  save_book(root, book);
+}
+
+/** 先核对整批文字颜色目标与 RGB 契约，再一次保存清单。 */
+export function set_image_text_colors(directory, textColors) {
+  update_image_regions(directory, textColors, "text colors", (region, { textColor }) => {
+    region.textColor = textColor;
+  });
+}
+
+/** 先核对整批旋转角目标与范围契约，再一次保存清单。传 0 或 null 清除旋转归正。 */
+export function set_image_angles(directory, angles) {
+  update_image_regions(directory, angles, "angles", (region, { angle }) => {
+    if (angle === null || angle === 0) delete region.angle;
+    else if (angle === undefined) throw new Error("Invalid image angles"); // 避免缺省字段经 Optional 放行后静默归正。
+    else region.angle = angle;
+  });
 }

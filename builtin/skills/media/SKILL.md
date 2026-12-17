@@ -1,120 +1,117 @@
 ---
 name: media
-description: 翻译、审校、分析、修改音视频文件（含 .media 文件）前必须加载
+description: 翻译、审校、分析、修改独立音视频、用户指定音视频或 .media 资产前必须加载
 ---
 
-本技能提供音视频的本地识别、画面文字识别、对白核对、字幕渲染与纯音频双语成片方法。技能包自包含模型下载、本地推理、FFmpeg 与成片脚本；应用提供工程快照、共享模型目录与资源租约以及 `@lg/media` 包契约校验。
+本技能提供独立音视频与 `.media` 资产的端到端处理方法，涵盖原文识别、对白核对、字幕渲染以及纯音频双语成片。技能包自包含依赖清单、模型下载、本地推理、对白补查与渲染脚本（自定义覆盖本技能时须一并包含同包全部 `.mjs`、`.py` 脚本与 `assets/audio-background.webp`）；应用提供工程快照、共享模型目录与资源租约、`@lg/media` 包契约校验及批量请求入口。
 
 阶段例外：已进入对话上下文的条目（画面文字、通读修正的对白、补查采纳的对白）在导入准备中一并翻译，见「识别时翻译」。
 
-识别目标遵循三条原则：台词不漏不臆造且时间贴合说话；对白来自本地 ASR，解决不了的区间经用户确认后交给视频模型补查；观众需要读懂的画面文字单独保留，由本地检测定位、再由你看图识别。
+全局约束：
 
-按 `media.inspect(来源)` 返回的 `video` 区分素材分支，不按扩展名判断（含封面图片的音频仍属纯音频）：
+- **对白**：先用本地 ASR 识别，让字幕贴合实际说话时间；无法核实的区间经用户确认后交音视频子模型补查，不猜写台词。**宁缺毋滥**：严禁将「听不清」「［聞き取り不明］」「`[?]`」「`[inaudible]`」等占位或编校标记写入 `items.json` 或最终字幕。
+- **画面文字**：由本地检测定位，再看图识别，只保留观众需要读懂的文字。
+- **查看画面**：禁止自行切分画面或局部缩放。图集看不清时查看现成的 `text/<id>.jpg` 或按 `at` 截取完整视频帧，仍看不清则记录为未决。
+
+# 来源调查
+
+按 `project-operation` 调查来源，确认适用范围与流分支：
+
+- **适用范围**：处理独立音视频、已有 `.media` 资产，以及用户按 `project-operation` 明确指定的游戏音视频（不扫描游戏其余媒体）。已有 `.media` 资产直接按「原稿与条目」复核或维护，无需重复准备。
+- **流信息与分支**：原始音视频按「环境与设备」准备依赖后，调用 `media.inspect(来源)` 检查流信息并区分分支（不按扩展名判断，含封面图片的音频仍属纯音频）：
 
 |分支|判断条件|识别范围|交付成果|
 |---|---|---|---|
 |视频|`video !== null`|对白与画面文字|译文 ASS、双语 ASS|
 |纯音频|`video === null`|仅对白，跳过所有画面步骤|译文 ASS、双语 ASS、烧录双语字幕的 MP4|
 
-# 执行铁律
-
-放大不会恢复缺失细节，反而丢失画面构图与语境，严禁脚本切片或局部缩放。图集看不清时直接查看现成的 `text/<id>.jpg` 或按 `at` 截完整视频帧，仍看不清即放弃。
-
-# 来源调查
-
-准备依赖后，先用 `media.inspect(来源)` 确定分支，再按流信息处理：
-
 - **文本字幕流**：存在时先向用户确认是否改为直接提取字幕（推荐优先直接提取，避免耗时本地识别）；确认后用 `media.ffmpeg(args)` 导出并按 `project-operation` 导入。
 - **多条音轨**：存在时列出各音轨的索引、语言与声道信息，请用户选择目标音轨；`track` 为 `inspect` 返回 `audio` 中从 `0` 开始的索引。
-- **原文语言**：有音轨时仅支持中、英、日、韩及 `ALL` 自动识别；其他语言会使 `prepare` 报错，直接告知用户不支持该语言的对白识别。
+- **原文语言**：有音轨时支持中、英、日、韩、阿、德、法、波、西、意、葡、越（12 语种）及 `ALL` 自动识别；其他语言会使 `prepare` 报错，直接告知用户不支持该语言的对白识别。
 
 # 导入准备
 
 ## 环境与设备
 
-常规入口统一从 `read_skill` 返回的 `base_url` 动态导入同包脚本：
+通过 `@lg-skill/media/scripts/media.mjs` 导入同包脚本。任何阶段首次使用前，先按本次任务在独立的 `workspace_run` 中检查对应缺口：
 
-```js
-const media = await import(new URL('scripts/media.mjs', base_url).href);
-const recognize = await import(new URL('scripts/recognize.mjs', base_url).href);
-```
-
-按 `media.mjs` 提供的固定版本清单安装共享依赖（纯音频成片不需要识别模型）：
+|任务范围|需要检查|
+|---|---|
+|调查流信息、提取字幕、截帧|npm|
+|生成纯音频双语成片|npm、Python|
+|本地识别、画面检测、对白对齐|npm、Python、推理模型|
 
 ```js
 import { npm } from '@lg/npm';
 import { uv } from '@lg/uv';
+import * as media from '@lg-skill/media/scripts/media.mjs';
 
-const media = await import(new URL('scripts/media.mjs', base_url).href);
-await npm.run(['install', '--save-exact', ...media.NPM_DEPENDENCIES]);
-await uv.run(['add', ...media.PIP_DEPENDENCIES]);
-await media.prepare_models();
+const missingNpm = npm.missing(media.NPM_DEPENDENCIES);
+const missingPip = uv.missing(media.PIP_DEPENDENCIES); // 仅流信息或提字幕时省略
+const missingModels = media.missing_models(); // 仅识别、检测或对齐时需要
+console.log({ missingNpm, missingPip, missingModels });
 ```
 
-- 忽略 npm 拦截 `onnxruntime-node` 安装脚本的警告，不要批准。
-- `media.missing_models()` 返回缺失模型的相对文件路径数组；`media.prepare_models()` 在共享 `models` 租约内下载、校验并支持断点续传。
+按检查结果准备环境：
 
-准备顺序：
+1. **无缺口**：直接进入后续步骤。
+2. **有缺口**：先告知用户待更新的共享依赖或模型（全套模型约 460 MB，可跨工程复用），再在独立调用中只补缺项：
+   - npm 依赖：`await npm.run(['install', '--save-exact', ...missingNpm])`
+   - Python 依赖：`await uv.run(['add', ...missingPip])`
+   - 推理模型：`await media.prepare_models()`
+   - 准备失败时如实报告原始错误。
+3. **跨调用生效**：安装或升级依赖后，在**下一次** `workspace_run` 中再运行脚本（原始音视频随后按「来源调查」执行 `media.inspect(来源)`）。
 
-1. 在独立调用中按清单检查依赖（版本不符也算缺口）；需要识别或检测时同时调用 `media.missing_models()`。
-2. 用独立调用补齐缺口；首次准备识别模型前，先告知用户下载量约 550 MB，后续可复用。
-3. 调用 `media.inspect(来源)` 确定分支，按「来源调查」处理字幕流与音轨。
+设备选择与降级：
 
-### 设备降级与重跑
-
-任务开始时令 `device = 'gpu'`。`prepare`、`scan`、`refine` 必须显式传入 `device`；技能脚本不自行切换设备，并在内部申请共享 `gpu` 租约（同一资源不可重入，调用方不要重复申请）：
-
-- **租约排队**：多个工程并发使用 GPU 时会排队等待共享租约，期间可能较久无输出。排队等待或超时不属于脚本卡死，也不属于 `DeviceFailure`，不得因此降级。
-- **GPU 降级**：仅首次真实捕获 `media.DeviceFailure` 时执行降级：
-  1. 告知用户「GPU 加速不可用，本次任务已切换至 CPU 模式，处理速度会比较慢」。
-  2. 改令 `device = 'cpu'`，用相同工作目录与参数重跑失败步骤（`prepare` 已完成的一支会自动复用）。
-  3. 本次任务后续统一使用 CPU，不再重复提醒。
-- **并行双败**：`prepare` 两支同时失败会抛出 `AggregateError`，仅当 `errors` 全为 `DeviceFailure` 时才降级重跑。
-- **其他错误**：模型、输入、环境与资源关闭错误按原错误处理；CPU 失败时直接报告原因，不切回 GPU。
-
-|重跑场景|调用方式|说明|
-|---|---|---|
-|重跑对白 / 画面|`media.prepare(来源, 工作目录, { track, language, device, rerun: ['speech'] \| ['text'] })`|省略 `rerun` 复用已有结果，保留已有 `items.json`|
-|重建画面检测|`media.scan(工作目录, { device })`|仅视频，重建裁图与 `text`，新区间编号可能变化|
-|重算画面时间|`media.refine(工作目录, 行号数组, { device })`|仅视频，校准指定 `screen` 行|
+- **分工与默认值**：对白识别与时间对齐固定使用 CPU，不占用 `gpu` 租约；`prepare`、`scan` 与 `refine` 的画面检测默认省略 `device`，优先使用独立显卡或 macOS 硬件 GPU，其余情况使用 CPU。
+- **GPU 租约管理**：画面检测内部按需申请 `gpu` 租约（不可重入，外层不得重复申请）；多工程排队期间可能暂时无输出，不要重跑。
+- **自动降级**：WebGPU 故障时脚本自动改用 CPU 完成当前步骤；若日志或返回值 `runtime.fallback` 提示降级，向用户说明原因并直接沿用结果。
+- **手动强制 CPU**：仅在用户指定 CPU 或排查设备问题时，在选项中传入 `device: 'cpu'`。
 
 ## 本地识别
 
-调用 `media.prepare(来源, 工作目录, { track, language, device })`，`language` 取 `project_meta.json` 的 `source_language`：
+按「来源调查」确认音轨后，调用 `media.prepare(来源, 工作目录, { track, language })`，`language` 取 `project_meta.json` 的 `source_language`：
 
-- 本地 ASR 与画面检测并行执行，不请求付费模型；耗时数分钟（4K 或 CPU 模式显著更久），开始前告知用户。
-- 中断后用相同参数续跑，已完成分支自动复用。
-- 缺少 `items.json` 时自动将 `asr` 转为 `dialogue`；已有 `items.json` 原样保留（含空数组）。`asr` 为 `[]` 时如实告知用户，不编造条目。
+- **本地并行执行**：对白识别与画面检测并行运行，不请求付费模型；长视频或 4K 画面可能耗时数分钟，开始前告知用户。
+- **续跑与重跑**：中断后用相同参数续跑会自动复用已完成分支；需强制重跑某分支时，在选项中加 `rerun: ['speech']` 或 `rerun: ['text']`。
+- **条目初始化**：缺少 `items.json` 时自动将 `asr` 转为 `dialogue`，已有文件（含空数组）原样保留；若 `asr` 为空数组，如实告知用户，不编造条目。
 
 ## 对白核对
 
-视频与纯音频共用：
+视频与纯音频共用；无音轨时（`speech === null`）跳过对白核对与补查。
 
-1. 通读 `asr`，留意近音误字、片假名专名与断句。
-2. 修正对白：拆合句按 `asr[].tokens` 取切点并贴合人声区间；逐行结合上下文修改，不做全量正则替换；视频结合硬字幕作第二证据。
-3. 调用 `recognize.check(工作目录)` 查看线索，直到线索均有解释或无新证据可用。
-4. 汇总 ASR 解决不了的区间（`asr` 为空且无法排除对白的 `uncovered` 区间，或文意不通、凭现有证据无法修正的片段），打包前按「视频模型补查」提议。
+1. 通读 `asr`，留意本地 ASR 常见局限：近音误字、片假名专名、数字按读音规范化、多人嘈杂漏句、VAD 漏短句、5.1/7.1 只听中置声道、不区分说话人，以及噪音/喘息引发的跨语种幻觉。
+2. 按下表处置 `items.json` 中的 `dialogue` 条目，拆合句按 `asr[].tokens` 取切点并贴合人声区间（逐行结合上下文修改，不做全量正则替换；视频结合硬字幕作第二证据）：
+
+|观察到的情形|处置动作|
+|---|---|
+|明显近音误字、专名或断句偏差（已有上下文、画面或硬字幕证据）|仅在已有读法与证据范围内修正，按「识别时翻译」同步暂存译文|
+|非对白噪音、喘息、笑声或跨语种幻觉（如日语片中冒出零碎英文短句）|直接从 `items.json` 删除，不保留原乱码也不写占位符|
+|严重失真、局部逻辑矛盾或凭现有证据无法核实的片段|直接从 `items.json` 删除留空（不写占位符），并将对应时间段收入待补查清单|
+
+3. 调用 `recognize.check(工作目录)` 核对线索，直到每条线索均有明确解释（含已确认删除留空的噪音或未决区间）或无新证据可用：
 
 |`recognize.check()` 字段|含义与排查重点|
 |---|---|
 |`invalid_rows`|结构或时间不合法的行号，打包前必须修正|
-|`uncovered`|人声区间中至少 1 秒未被 `dialogue` 覆盖的 `{ start, end, asr }`；`asr` 非空多为漏句或偏移，为空可能是歌唱、喊叫、嘈杂重叠或非对白声音|
+|`uncovered`|人声区间中至少 1 秒未被 `dialogue` 覆盖的 `{ start, end, asr }`；`asr` 非空多为漏句、偏移或已删除的坏 ASR 行，为空可能是歌唱、喊叫、嘈杂重叠或非对白声音|
 |`unsupported`|时间范围内无人声的 `dialogue` 行号，可能来自臆造、时间错位或 VAD 漏检短句|
+
+4. 汇总仍无法核实的区间（含被删除留空的坏 ASR 区间，以及 `asr` 为空且无法排除对白的 `uncovered` 区间），打包前按「对白补查」提议；未获补查确认时保持留空并记为未决。
 
 核对约束：
 
 - 优先依据 `speech`、`asr` 与 `recognize.check()`；静音或音量检测仅作辅助定位，能量高低不能证明是否存在对白。
-- 留意本地 ASR 局限：近音误字、片假名专名、数字按读音规范化、多人嘈杂漏句、VAD 漏短句、5.1/7.1 只听中置声道、不区分说话人。
-- 只在 ASR、硬字幕和画面已有读法中纠正明显同音误字；不为消告警拉长字幕（多人同时说话允许重叠）。
-- `items.json` 下标即 `row_number`，只调时间或样式时保持原文与顺序，避免破坏译文继承。
-- 修正对白时，已进入对话上下文的条目按「识别时翻译」形成译文并暂存。
+- 不要为消除 `uncovered` 告警而保留乱码、拉长相邻字幕或填入占位符；多人同时说话允许时间重叠。
+- `items.json` 下标即 `row_number`；对已有译文的资产仅调整时间或样式时，保持原文与顺序以免破坏译文继承。
 
 ## 画面文字识别
 
 仅视频执行，纯音频跳过：
 
-1. 调用 `media.sheets(工作目录)` 生成图集，返回 `[{ file, ids }]`；按 `file` 分批用 `ws.emitImage` 查看（每次 `workspace_run` 最多 10 张），逐区间判断并按「识别时翻译」形成译文。
-2. 写好 `screen` 后，调用 `media.refine(工作目录, 行号数组, { device })` 校准起止时间（窗口为原边界前后各 1 秒，明显偏离先改时间再校准），结果写回 `items.json`；`unresolved` 保留原时间，需结合原视频核对。
+1. 调用 `media.sheets(工作目录)` 生成图集，返回 `[{ file, ids }]`；按每批 `10` 张、跨批次另起 `workspace_run`，以 `await Promise.all(batch.map(({ file }) => ws.emitImage(file)))` 并发查看，逐区间判断并按「识别时翻译」形成译文。
+2. 写好 `screen` 后，调用 `media.refine(工作目录, 行号数组)` 校准起止时间（窗口为原边界前后各 1 秒，明显偏离先改时间再校准），结果写回 `items.json`；`unresolved` 保留原时间，需结合原视频核对。
 
 判断范围涵盖标题、字幕卡、招牌、名片、文稿、新闻横幅，以及动态漫画的气泡、旁白、内心独白、拟声词和拟态词；竖排、倾斜、装饰字体与高瘦文字框同样判断：
 
@@ -137,32 +134,54 @@ await media.prepare_models();
 - 日本综艺テロップ常为强调或概括，按 `screen` 判断而不替换对白；官方硬字幕也可能是精简版；译文语言的硬字幕不写入 `message`，渲染时仍会自动避开。
 - 区间起止约有 1 秒误差；仅出现在硬字幕中的对白先用区间时间，再对齐到最近人声区间边界。
 
-## 视频模型补查
+## 对白补查
 
-音视频子模型用于重识 ASR 解决不了的区间（纯音频自动补黑画面以视频形式发送）。**此步骤（含空输出或截断区间的付费重试）会产生模型费用，发起请求前必须先经用户确认。**
+只补查有音轨且本地无法核实的区间。补查可能产生模型费用，发起请求前须先取得用户确认。
 
-- 区间外延到句子边界，相近区间合并为一段。
-- 提议时先在正文逐段列出时间范围、原因与预计请求次数，再请用户确认补查范围（选项保持简短）；拒绝的区间作为未决项交付。
+1. **整理区间**：外延至句子边界并合并相近区间，单段不超过 210 秒；`ranges` 用整片秒数表示，格式为 `[{ start, end }]`。
+2. **确认范围**：在正文逐段列出时间范围、补查原因与预计请求次数（视频素材一并说明：若服务端拒收视频将改发同段音轨重试一次），用简短选项请用户确认；未获确认的区间保持留空并记为未决。
+3. **提交批次**：调用 `recognize.request(工作目录, { prompt, ranges })` 生成请求清单（默认省略 `format`，视频发 1 fps MP4，纯音频发单声道 MP3），再将 `request_file` 交给 `batch_llm_request({ model_usage: "media", request_file })`。
+4. **核对结果**：批次结束后，按回执中的 `result_file` 打开结果索引，读取同目录的逐项结果（含 `status`、`error` 与 `response.text`），按「回退与停止」决定下一步。
 
-1. `recognize.request(工作目录, { prompt, ranges })`：裁出 `ranges`（`[{ start, end }]` 整片时间，每段 ≤ 210 秒）并写出请求清单，返回 `request_file`。
-2. `batch_llm_request({ model_usage: "media", request_file })`：提交批量识别。
-3. `recognize.read(工作目录, result_file)`：换算为整片时间并写入 `candidate`，返回各区间行数、异常行数及失败区间。
-4. 审阅候选后，调用 `recognize.apply(工作目录, candidate, ranges)` 替换区间内 `dialogue`（`screen` 不变）；采纳的对白按「识别时翻译」暂存译文。
+### 回退与停止
 
-基线提示词（输出格式为 `read` 解析契约；语言取自 `project_meta.json`，时间为区间相对秒数；需区分说话人时可要求输出字符串字段 `name`）：
+|批次情形|判断条件|后续动作|
+|---|---|---|
+|视频被拒收|本次按视频（MP4）提交，批次完成（`status === "done"`、`succeeded === 0`、`unfinished === 0`），且每项 `error` 均明确表明服务端拒收视频（如不支持 `input_video`；仅凭 HTTP 状态码不判定）|沿用同一 `prompt` 与已确认的 `ranges`，改传 `format: "audio"` 重新生成单声道 MP3 请求并再提交一次 `batch_llm_request`（只回退一次，无需再次确认）|
+|音频被拒收或媒体丢失|本次按音频（MP3）提交且全部因拒收音频失败，或任一成功项的 `response.text` 回复「未收到媒体附件」|立即停止补查，告知用户当前音视频子模型或通道无法接收相应媒体，保留未决区间|
+|用户停止批次|`status === "stopped"`|保留已有结果；本轮不再发起批量请求|
+|其余失败或部分成功|已有成功项、超时、限流 `429`、`5xx`、内容拒绝、空输出或截断|**不回退**；先审阅已有结果，确需重试未解决区间须先征得用户确认|
+
+### 审阅与采纳
+
+1. 调用 `recognize.read(工作目录, result_file)` 解析结果，自动校准时间轴并换算为整片时间；按返回的行数、异常行数与失败区间核对 `candidate`，必要时查看逐项 `response.text`。
+2. `succeeded` 只表示调用完成。逐段核对对白内容、完整性与时间边界后分流处理（不修改 `recognition/` 原始候选文件）：
+
+|区间候选情形|处置动作|
+|---|---|
+|空输出、截断、全部为 `[?]` 或整体无法核实|不传给 `apply`，保持现状（外延包含的原有正常对白不变，未核实片段继续留空）并记为未决|
+|整体通过审阅（含局部个别 `[?]` 候选行）|先传给 `recognize.apply(工作目录, candidate, 采纳区间)` 替换该区间内 `dialogue`（`screen` 不变）；若含 `[?]` 行，随即在 `items.json` 中处理——能结合画面与语境可靠确认的修正，仍无法核实的直接删除留空并记为未决，再按「识别时翻译」暂存译文|
+
+3. 记录未决区间及原因；审阅完成后可清理本次尝试的临时请求目录，保留其他批次证据。
+
+### 补查提示词
+
+用 `project_meta.json` 的 `source_language` 填入原文语言。对白按逐行 JSON 输出供 `recognize.read` 解析；需区分说话人时可要求附加字符串字段 `name`。
 
 ```text
-转写这段视频中实际说出的对白。语言：{原文语言}。
-每行输出一个 JSON 对象，不输出代码块或说明：
-{"start":秒,"end":秒,"kind":"dialogue","message":"原文"}
-- start、end 为相对本段开头的秒数，保留两位小数，按 start 排序。
-- 每句一行，尽量不超过 7 秒和 30 字，长句按自然停顿拆开。
-- 忠实转写，不总结、不润色、不补写。听不清的部分写 [?]。否定、数字、人名按原样转写。
-- 没有人声时不输出任何内容。
-```
+转写这段媒体中实际说出的对白。语言：{原文语言}。
 
-- `succeeded` 只表示调用完成；空输出或截断区间不传 `apply`，需重试时同样先经用户确认。
-- 纯音频黑帧视频可能带出超出音轨的尾段，时长异常时检查生成文件；审阅完成后按对应尝试目录清理诊断材料，保留其他批次证据。
+- 未收到媒体附件时，只回复「未收到媒体附件」。
+- 能听取音轨但没有人声时，留空。
+- 有对白时，按开始时间排序，每句输出一行 JSON，不加代码块或说明。
+
+格式示例：
+{"start":0.25,"end":1.80,"kind":"dialogue","message":"原文"}
+
+start 和 end 从本段开头起算，单位为秒，保留两位小数。
+长句按自然停顿拆分，每行尽量不超过 7 秒和 30 字。
+忠实保留否定、数字和人名。整句听不清或无有效对白直接跳过，不要输出占位行；仅单句中个别词实在无法辨认时写 [?]，不总结、不润色、不补写。
+```
 
 ## 识别时翻译
 
@@ -183,23 +202,27 @@ await media.prepare_models();
 3. 核对回执与最新快照，确认已识别、已写入、未决和失败条数；原文与译文均入库后才确认双语导入。
 4. 需继续翻译时，将本资产最新快照中 `NONE` 的剩余条目作为限定目标交由 `translation`。
 
-恢复与继承：译文提交失败或 `fp` 失效时保留资产与 `translations.json`，重读快照续做未写入行（原文已变的行重新判断对应关系，不按旧行号覆盖）；`translations.json` 丢失时从原稿和原文件重建证据，不批量覆盖已继承或用户修订的译文。
+恢复与继承：
+
+- 译文提交失败或 `fp` 失效时保留资产与 `translations.json`，重读快照续做未写入行（原文已变的行重新判断对应关系，不按旧行号覆盖）。
+- `translations.json` 丢失时从原稿和原文件重建证据，不批量覆盖已继承或用户修订的译文。
 
 # 原稿与条目
 
-## 资产包与工作目录
+## 资产包与条目约定
 
 `.media` 为 ZIP 容器，保存识别证据与字幕原文，不含原文件；时间均为整片秒数（零点与音频一致）。生成字幕只需包，生成成片还需原文件。
 
 |包成员|说明|
 |---|---|
 |`media.json`|原文件身份 `source`、对白证据 `speech`/`asr`、视频 1 fps 画面文字区间 `text`；`pack` 只接受全部分支已结算的正式清单|
-|`items.json`|`dialogue` 或 `screen` 记录（数组下标即 `row_number`），正文非空且时间在时长内；`screen` 仅视频可用，可带归一化 `box`|
+|`items.json`|`dialogue` 或 `screen` 正式字幕记录（数组下标即 `row_number`），正文非空且不含占位或编校标记；`screen` 仅视频可用，可带归一化 `box`|
 |`render.mjs`|可选，用户要求固定的定制渲染脚本|
 
-工作目录 `work/media/<资产名>/` 内不打包的临时材料：`translations.json`、`text/<id>.jpg`、`sheets/`、`recognition/`。
+- **工作目录临时材料**：`work/media/<资产名>/` 内不打包 `translations.json`、`text/<id>.jpg`、`sheets/`、`recognition/`。
+- **翻译与审校体例**：聚焦语义忠实与角色口吻，无需手工统一行末句号或跨批次引号形态；默认 `render.mjs` 会在导出 ASS 时统一收口体例。
 
-## 脚本入口与自定义覆盖
+## 脚本入口
 
 |脚本|公开入口|用途|
 |---|---|---|
@@ -209,12 +232,11 @@ await media.prepare_models();
 ||`inspect`、`ffmpeg`|读取媒体信息，执行截帧、提取字幕等 FFmpeg 操作|
 ||`prepare`、`scan`、`sheets`、`refine`|本地识别对白与画面文字、拼图集、校准时间|
 ||`locate`、`relink`、`pack`|找回或重连原文件，校验并打包|
-|`scripts/recognize.mjs`|`check`、`request`、`read`、`apply`|对白核对与视频模型补查|
+|`scripts/recognize.mjs`|`check`、`request`、`read`、`apply`|对白核对与补查|
 |`scripts/render.mjs`|`render`|默认 ASS 渲染|
 |`scripts/visualize.mjs`|`visualize`|仅纯音频：用双语 ASS 生成可视化 MP4|
 
-- **调用边界**：常规音视频操作统一从本技能 `scripts/media.mjs` 导入，纯音频可视化成片从 `scripts/visualize.mjs` 导入；`@lg/media` 仅提供包契约校验与 `describe_package()`。
-- **自定义覆盖**：覆盖 `media` 技能时，须将同包全部 `.mjs`、`.py` 脚本与背景资源 `assets/audio-background.webp` 一并包含在技能目录内；成片分辨率由背景图、字幕样式与该包 `visualize.py` 共同约定。
+- **调用边界**：常规音视频操作从 `scripts/media.mjs` 导入，纯音频成片从 `scripts/visualize.mjs` 导入；`@lg/media` 仅提供包契约校验与 `describe_package()`。成片分辨率由背景图、字幕样式与 `visualize.py` 共同约定。
 - **FFmpeg 兜底**：优先使用业务入口；确需直接调用时使用 `media.ffmpeg(args)`（内置脚本自动添加 `-hide_banner` 和 `-nostdin`）。诊断输出先筛选再控长，大输出写入文件：
 
 ```js
@@ -224,7 +246,7 @@ console.log(diagnostic.split(/\r?\n/u).filter((line) => line.includes('silence_'
 
 ## 复核与维护
 
-- **复核已导入资产**：从 `sources/<file_path>/` 复制到新工作目录；视频不含裁图，沿用 `device` 调用 `media.scan(工作目录, { device })` 重建（新区间编号与框仅本次有效）。
+- **复核已导入资产**：从 `sources/<file_path>/` 复制到新工作目录；视频不含裁图，调用 `media.scan(工作目录)` 重建（新区间编号与框仅本次有效）。
 - **重连原文件**：`media.locate(工作目录)` 报错时，按系统指令「本机来源」请用户提供新路径（不自行搜同名文件），拿到后调用 `media.relink(工作目录, 新路径)` 核对时长、画面尺寸与音轨并更新 `source`；已导入资产须重新打包并按「更新文件」提交。
 - **旧包归一化**：`media.unpack(来源, 新工作目录)` 后用 `media.describe_package()` 对照字段重建 `media.json` 与 `items.json` 再 `media.pack()`；无法可靠恢复的字段保留未决，不猜默认值。
 
@@ -235,16 +257,18 @@ console.log(diagnostic.split(/\r?\n/u).filter((line) => line.includes('silence_'
 调用 `generateFiles()` 后，从 `scripts/render.mjs` 导入 `render({ source, input, translated, bilingual })` 写出与原文件同主名的 ASS，先暂存到 `work/`：`source` 为 `sources/` 中的包目录，`input` 为 `<writeback.input_path>/<file_path>/items.json`，`translated` 与 `bilingual` 为输出路径。
 
 - 包内有 `render.mjs` 时先读取检查源码再改用；字幕只来自写回输入，不从 `asr` 或旧 `translations.json` 重建，未翻译条目如实呈现。
+- **默认体例规范**：渲染前自动省略每行行末全角句号 `。`（保留句中句号及 `？` `！` `…`），并将含中日韩文字条目中的弯引号 `“”` 统一为直角引号 `「」`，其余语言保持原样；规范化后原译完全相同时，双语只显示一份。
 - **视频默认排版**：白字、黑描边、零投影；对白底部居中（双语原文在前）；带 `box` 的画面文字优先在原文框下方避让，其次上方，均无空位时优先可见；无 `box` 的画面文字顶部居中。
-- **纯音频默认排版**：按 1920×1080 排版，深色字底部居中，双语译文在上、原文在下（原文字号较小），原译相同只显示一份；长句按画面宽度换行并整体上移不重叠。
+- **纯音频默认排版**：按 1920×1080 排版，深色字底部居中，双语译文在上、原文在下（原文字号较小）；长句按画面宽度换行并整体上移不重叠。
 - **定制样式**：复制 `render.mjs` 到 `work/` 修改（保持导出签名不变）；需固定时放入工作目录重打包并按「更新文件」提交。
 
 ## 音频双语成片
 
-纯音频在两份 ASS 通过「产物验证」后，默认再生成双语 MP4（独立于工程和 ASS，失败只需重跑本步）：
+纯音频生成两份 ASS 后，默认用双语 ASS 制作 MP4。成片失败时只需重跑本步。
 
 ```js
-const { visualize } = await import(new URL('scripts/visualize.mjs', base_url).href);
+import { visualize } from '@lg-skill/media/scripts/visualize.mjs';
+
 const result = await visualize({
   source: 包目录,
   bilingual: 双语ASS,
@@ -259,6 +283,7 @@ const result = await visualize({
 
 # 交付说明
 
-- **目录布局**：单语目录放译文 ASS，双语目录放双语 ASS 与双语 MP4，保留资产相对路径；文件生成成功后无需再次验证内容。
-- **使用提示**：视频字幕与原视频同名同目录即可自动加载；音频成片已烧录双语字幕，播放成片时需关闭外挂字幕以免叠字。
-- **汇报要点**：说明实际采用的识别来源（本地 ASR 须注明未区分说话人）、已执行的核对范围，以及影响使用的例外（如纯音频音轨转为 AAC、未决或未完成项），建议用户播放抽查并用时间点反馈问题。
+- **交付位置**：保留资产相对路径。单语目录放译文 ASS，双语目录放双语 ASS。纯音频生成的双语 MP4 也放在双语目录。文件生成成功后无需再次验证内容。
+- **播放提示**：将字幕与原视频放在同一目录，保持文件主名一致。双语 MP4 已烧录字幕，播放时关闭外挂字幕以免叠字。
+- **识别与核对**：说明实际采用的识别来源和核对范围；使用本地 ASR 时注明未区分说话人；若视频素材改发音轨补查，列出对应区间并注明无画面辅助。
+- **限制与未决项**：说明影响使用的变化（如音轨转为 AAC），并按时间段列出因无法核实而留空的未决区间与未完成项。建议用户播放抽查并提供问题时间点。

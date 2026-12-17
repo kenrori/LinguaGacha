@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { copyJson } from "@earendil-works/chord/json";
-import type { JsonValue } from "../../domain/json";
+import { is_json_record, type JsonValue } from "../../domain/json";
 import type { AgentAssistantMessagePart } from "../../shared/agent";
 import { JsonTool } from "../../shared/utils/json-tool";
 import type { LogWriter } from "../log/log-manager";
@@ -24,9 +24,25 @@ type AgentLogEnd = {
   level?: LogLevel;
 };
 
+/** 未调用 `fetch` 时仅记录模型标识。 */
+export type AgentModelRequestInfo = {
+  provider: string;
+  protocol: string;
+  model_id: string;
+  request_bytes?: number;
+  http_status?: number;
+  ttfb_ms?: number; // 从发送到收到响应头或传输失败。
+};
+
 /** 日志消费已经观察到的执行事实，独立于 SDK 的公开事件适配与界面终态。 */
 type AgentLogInput =
-  | { type: "message_start" | "message_end"; message: Message; stop_reason?: AgentStopReason }
+  | { type: "message_start"; message: Message }
+  | {
+      type: "message_end";
+      message: Message;
+      stop_reason?: AgentStopReason;
+      request?: AgentModelRequestInfo;
+    }
   | {
       type: "message_update";
       message: AssistantMessage;
@@ -47,6 +63,16 @@ type AgentLogPart = AgentAssistantMessagePart | { kind: "image"; mime_type: stri
 /** 操作起止使用 UTC ISO 时间，日志写入时间另由 LogManager 生成。 */
 type AgentLogTiming = { started_at: string; ended_at: string };
 
+/** 可重试性由错误决定，只有剩余预算允许重试时才有退避时间。 */
+type AgentModelRequestFailure = AgentModelRequestInfo &
+  AgentLogTiming & {
+    operation: "generation" | "compaction";
+    attempt?: number;
+    retryable: boolean;
+    retry_delay_ms?: number;
+    duration_ms: number;
+  };
+
 /** 日志记录实际执行，身份不随公开时间线的修订、停止或重置改变。 */
 type AgentLogEvent =
   | ({
@@ -56,8 +82,10 @@ type AgentLogEvent =
       parts: AgentLogPart[];
       status: AgentLogStatus;
       duration_ms?: number; // SDK 请求耗时，包含首段等待。
+      request?: AgentModelRequestInfo;
       diagnostics?: JsonValue;
     } & AgentLogTiming)
+  | ({ event: "model_request"; status: "error" } & AgentModelRequestFailure)
   | {
       event: "tool_start";
       tool_call_id: string;
@@ -116,7 +144,7 @@ export type AgentLogContent = AgentLogEvent & {
 };
 
 type AgentLogRun = { run_id: string; round_id: string; started_at: string };
-type AgentLogMessage = { started_at: string; parts: AgentLogPart[] };
+type AgentLogMessage = { started_at: string; message: AssistantMessage };
 type AgentToolLogDiagnostic = Pick<AgentLogEnd, "error" | "level" | "stop_reason"> & {
   toolCallId: string;
   toolName: string;
@@ -127,7 +155,7 @@ export class AgentRuntimeLog {
   private readonly pending: LogAppendPayload[] = []; // 接收时冻结身份与诊断，提交回调之外统一落盘
   private readonly runtime_id = uuidv7(); // reset 后的迟到事件仍属于创建它的 runtime
   private run: AgentLogRun | null = null; // 仅活动尝试拥有 round/run 关联
-  private assistant: AgentLogMessage | null = null; // 缓存尚未结束的可见正文，供停止时结算
+  private assistant: AgentLogMessage | null = null; // 缓存尚未结束的最新消息引用，结束或停止时再投影
   private readonly compaction_start_times = new Map<number, string>(); // 原生任务配对起止，手动压缩独立于 run
   private readonly tool_start_times = new Map<string, string>(); // 并行工具分别配对终帧
   private readonly tool_diagnostics = new Map<number, AgentToolLogDiagnostic>(); // SDK `taskId` 关联未入历史的宿主诊断，回执消费或收尾释放
@@ -232,7 +260,7 @@ export class AgentRuntimeLog {
         tool_name: message.toolName,
         started_at,
         ended_at: new Date(message.timestamp).toISOString(),
-        output: normalize_agent_tool_log_output(message),
+        output: normalize_agent_tool_log_output(message, status),
         status,
         ...(status !== "stopped" || stopped_by === undefined ? {} : { stop_reason: stopped_by }),
         ...(message.durationMs === undefined ? {} : { duration_ms: message.durationMs }),
@@ -286,20 +314,18 @@ export class AgentRuntimeLog {
         } else if (event.message.role === "assistant") {
           this.assistant = {
             started_at: new Date().toISOString(),
-            parts: project_assistant_message_parts(event.message) ?? [],
+            message: event.message,
           };
         }
         break;
       case "message_update":
+        // 流式期间仅保存最新消息引用，避免每个分片重复投影整段正文。
         if (event.message.role === "assistant" && this.assistant !== null)
-          this.assistant.parts =
-            project_assistant_message_parts(event.message) ?? this.assistant.parts;
+          this.assistant.message = event.message;
         break;
       case "message_end":
         // SDK 对早期失败也先补发 start，只封口已观察到的消息。
         if (event.message.role === "assistant" && this.assistant !== null) {
-          const parts = project_assistant_message_parts(event.message);
-          if (parts !== null) this.assistant.parts = parts;
           this.finish_assistant(
             event.message.stopReason === "aborted"
               ? "stopped"
@@ -307,8 +333,8 @@ export class AgentRuntimeLog {
                 ? "error"
                 : "success",
             event.stop_reason,
-            event.message.durationMs,
-            event.message.diagnostics,
+            event.message,
+            event.request,
           );
         }
         break;
@@ -344,24 +370,44 @@ export class AgentRuntimeLog {
     }
   }
 
+  /** 只有安排了退避的失败才降为警告，重试耗尽仍按错误记录。 */
+  public record_model_request_failure(details: AgentModelRequestFailure, error: Error): void {
+    this.append(
+      { event: "model_request", status: "error", ...details },
+      { error, level: details.retry_delay_ms === undefined ? "error" : "warning" },
+    );
+  }
+
   /** 终帧与中断收尾共用出口，仅在有正文或诊断时写入消息记录。 */
   private finish_assistant(
     status: AgentLogStatus,
     stop_reason?: AgentStopReason,
-    duration_ms?: number,
-    diagnostics?: AssistantMessage["diagnostics"],
+    final_message?: AssistantMessage,
+    request?: AgentModelRequestInfo,
   ): void {
     const assistant = this.assistant;
     this.assistant = null;
-    if (assistant === null || (assistant.parts.length === 0 && !diagnostics?.length)) return;
+    if (assistant === null) return;
+    const { durationMs: duration_ms, diagnostics } = final_message ?? {};
+    const final_parts =
+      final_message === undefined ? null : project_assistant_message_parts(final_message);
+    // 终帧缺少可见正文时回退投影最后观察到的流式消息，同引用时不重复投影。
+    const fallback_parts =
+      final_parts !== null || final_message === assistant.message
+        ? null
+        : project_assistant_message_parts(assistant.message);
+    const parts = final_parts ?? fallback_parts ?? [];
+    if (parts.length === 0 && !diagnostics?.length) return;
     this.append({
       event: "message",
       role: "assistant",
-      ...assistant,
+      started_at: assistant.started_at,
+      parts,
       status,
       ...(status === "stopped" && stop_reason !== undefined ? { stop_reason } : {}),
       ended_at: new Date().toISOString(),
       ...(duration_ms === undefined ? {} : { duration_ms }),
+      ...(request === undefined ? {} : { request }),
       ...(diagnostics?.length
         ? {
             // 供应商错误与自由格式详情可能回显请求，只展开已知的输入转换元数据。
@@ -435,7 +481,8 @@ export class AgentRuntimeLog {
 
 /** 可逐字重建的工具正文只存一份，独有 details 和文本原样保留，图片只存媒体类型。 */
 export function normalize_agent_tool_log_output(
-  result: Pick<ToolResultMessage, "content" | "details">,
+  result: Pick<ToolResultMessage, "content" | "details" | "toolName">,
+  status: AgentLogStatus,
 ): AgentToolLogOutput {
   const details = result.details === undefined ? undefined : copyJson(result.details);
   const first = result.content[0];
@@ -445,8 +492,19 @@ export function normalize_agent_tool_log_output(
     Object.keys(first).length === 2 &&
     details !== undefined &&
     first.text === JsonTool.stringifyStrict(details)
-  )
+  ) {
+    // 只裁剪成功读取的技能正文，错误和无法从 details 还原的内容仍要保留。
+    if (
+      result.toolName === "read_skill" &&
+      status === "success" &&
+      is_json_record(details) &&
+      typeof details["content"] === "string"
+    ) {
+      const { content, ...metadata } = details;
+      return { kind: "json", value: { ...metadata, bytes: Buffer.byteLength(content) } };
+    }
     return { kind: "json", value: details };
+  }
   const content = result.content.map<JsonValue>((part) =>
     part.type === "image" ? { type: "image", mimeType: part.mimeType } : { ...part },
   );

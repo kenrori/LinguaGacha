@@ -18,15 +18,23 @@ export const pt_br_model_page = {
   },
   title: "Gerenciamento de modelos",
   category: {
-    search: { description: "Provedores de pesquisa na web integrados" },
-    llm_preset: {
-      description: "Provedores de modelos especializados integrados ao aplicativo",
+    search: {
+      description:
+        "Provedores de pesquisa na web integrados, dando ao AGENT a capacidade de pesquisar informações online",
     },
-    llm_user: { description: "Provedores de modelos de uso geral que você gerencia" },
+    llm_preset: {
+      description:
+        "Provedores de modelos especializados integrados ao aplicativo, utilizáveis como {USAGES}",
+    },
+    llm_user: {
+      description:
+        "Provedores de modelos de uso geral que você gerencia, utilizáveis como {USAGES}",
+    },
   },
   action: {
     open_download_page: "Abrir página de download",
     settings: "Configurações",
+    docs: "Documentação",
     reset: "Redefinir",
     delete: "Excluir",
     delete_model: "Excluir modelo",
@@ -75,7 +83,6 @@ export const pt_br_model_page = {
     test_failed: "Falha ao testar o modelo. Tente novamente mais tarde …",
   },
   fields: {
-    docs: { title: "Documentação oficial" },
     protocol: {
       title: "Protocolo da API",
       description: "Protocolo de requisição usado por este provedor",

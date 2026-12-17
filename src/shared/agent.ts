@@ -1,6 +1,6 @@
-import type { ModelAgentLimits } from "../domain/model-agent";
+import type { ModelThinkingLevel } from "../domain/model";
 import { is_json_record, type JsonRecord } from "../domain/json";
-import type { Locale } from "../domain/app-language";
+import { LOCALES, type Locale } from "../domain/app-language";
 
 /** 工程知识和工作区预览共用 UTF-8 文档字节上限。 */
 export const AGENT_DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
@@ -13,6 +13,22 @@ export type AgentWorkspaceLinkResult = Readonly<{ status: "saved" | "opened" | "
 
 /** skill 展示描述是按应用支持语言补全的 UI 值，不参与模型能力判断。 */
 export type AgentSkillDisplayDescriptions = JsonRecord & Record<Locale, string>;
+
+/** 按应用支持语言构造完整的技能展示描述映射，未单独指定的语言回退到默认文案。 */
+export function create_agent_skill_display_descriptions(
+  fallback: string,
+  overrides?: Partial<Record<Locale, string>>,
+): AgentSkillDisplayDescriptions {
+  const descriptions = Object.fromEntries(
+    LOCALES.map((locale) => [locale, fallback]),
+  ) as AgentSkillDisplayDescriptions;
+  if (overrides === undefined) return descriptions;
+  for (const locale of LOCALES) {
+    const value = overrides[locale];
+    if (value !== undefined) descriptions[locale] = value;
+  }
+  return descriptions;
+}
 
 /** 可引用技能仅公开补全所需的稳定名称与 UI 描述。 */
 export type AgentSkillSnapshot = JsonRecord & {
@@ -36,27 +52,11 @@ export type AgentChatStatus = "idle" | "running" | "stopping";
 /** 当前模型可见历史及其是否存在可压缩的旧段。 */
 export type AgentContextSnapshot = JsonRecord & {
   tokens: number | null; // 尚未建立模型历史时为 null
-  limits: ModelAgentLimits | null; // 当前会话实际容量，独立于下一轮模型选择
   compactable: boolean; // 后端按动态保留预算预判，实际合法切点由 SDK 决定
 };
 
 /** 每个时间线条目独立持有结果。会话 state 不再复制轮次终态。 */
 export type AgentEntryStatus = "running" | "success" | "error" | "stopped";
-
-/** 待审批写入的结构化变更摘要。按业务种类统计受影响对象数量。 */
-export const AGENT_PENDING_WRITE_SUMMARY_FIELDS = Object.freeze([
-  "items",
-  "glossary",
-  "textPreserve",
-  "preReplacement",
-  "postReplacement",
-  "prompts",
-  "knowledge",
-  "files",
-] as const);
-export type AgentPendingWriteSummary = Readonly<
-  Record<(typeof AGENT_PENDING_WRITE_SUMMARY_FIELDS)[number], number>
->;
 
 /** ask_user 的固定选项，按推荐顺序排列。 */
 export type AgentQuestionOption = JsonRecord & {
@@ -67,7 +67,7 @@ export type AgentQuestionOption = JsonRecord & {
 /** 单题固定选项与自定义入口共同保持在四个可见选择以内。 */
 export const AGENT_QUESTION_OPTION_MIN = 1;
 export const AGENT_QUESTION_OPTION_MAX = 3;
-/** 问题文本限制同时约束模型载荷与决定页布局，后端和 renderer 共用。 */
+/** 问题文本长度由工具参数校验，给提问卡片的单行展示留出空间。 */
 export const AGENT_QUESTION_PROMPT_LIMIT = 64;
 export const AGENT_QUESTION_DESCRIPTION_LIMIT = 96;
 export const AGENT_QUESTION_LABEL_LIMIT = 40;
@@ -79,30 +79,16 @@ export type AgentQuestion = JsonRecord & {
   options: [AgentQuestionOption, ...AgentQuestionOption[]];
 };
 
-/** Renderer 对当前问题的一次性决定。固定选项、自定义文本与取消互斥。 */
+/** Renderer 对当前问题的一次性回答。固定选项、自定义文本与取消互斥。 */
 export type AgentQuestionResponse = JsonRecord &
   ({ kind: "option"; optionId: string } | { kind: "custom"; text: string } | { kind: "cancel" });
 
-/** 写入授权只裁决当前批次，不改变应用审批偏好。 */
-export type AgentWriteApprovalDecision = "reject" | "allow_once";
+/** 当前 Agent 回合至多持有一个等待用户回答的问题。 */
+export type AgentPendingQuestion = JsonRecord & {
+  id: string;
+  question: AgentQuestion;
+};
 
-/** 当前 Agent 回合至多持有一个需要用户介入的决定。 */
-export type AgentPendingDecision = JsonRecord &
-  (
-    | {
-        kind: "question";
-        id: string;
-        question: AgentQuestion;
-      }
-    | {
-        kind: "write_approval";
-        id: string;
-        summary: AgentPendingWriteSummary;
-      }
-  );
-
-/** 单条用户消息最多发送到视觉通道的图片数。 */
-export const AGENT_MESSAGE_IMAGE_LIMIT = 10;
 /** 当前会话最多保留的待发送输入数。renderer 与 AgentService 共用同一产品上限。 */
 export const AGENT_INPUT_QUEUE_LIMIT = 5;
 /** 上传成功后的不可变文件记录，路径只由后端生成。 */
@@ -213,12 +199,19 @@ export type AgentUsageSnapshot = JsonRecord & {
   cacheWrite: number; // 写入缓存的输入
 };
 
+/** 对话独立持有的主控模型绑定；null 表示尚未产生对话记录、继续跟随全局默认。 */
+export type AgentChatModelBinding = JsonRecord & {
+  id: string; // ProviderModelConfig.id
+  thinkingLevel: ModelThinkingLevel; // 对话独立持有的主控思考等级
+};
+
 /** GET `snapshot` 与 `snapshot_seed` 共用的完整会话形状。 */
 export type AgentChatSnapshot = {
   chatId: string; // 对话重置与工程切换后改变，用于识别草稿所属对话。
   revision: number;
   state: AgentChatStatus;
-  pendingDecision: AgentPendingDecision | null;
+  model: AgentChatModelBinding | null; // 产生对话记录后独立持有的主控模型与思考等级；null 表示跟随全局默认。
+  pendingQuestion: AgentPendingQuestion | null;
   entries: AgentEntry[];
   skills: AgentSkillSnapshot[];
   inputQueue: AgentInputQueueSnapshot;
@@ -230,15 +223,16 @@ export type AgentChatSnapshot = {
   exportedRoundId: string | null; // 运行收尾后的导出轮次，开始新运行或重置时清空。
 };
 
-/** 写命令只确认后端受理到的事件边界，公开事实继续由事件同步。 */
+/** 写命令确认后端受理到的事件边界，附带本次同步产生的事件供消费端与 SSE 幂等消重。 */
 export type AgentCommandAck = Readonly<{
   revision: number;
+  events?: readonly AgentChatEvent[];
 }>;
 
 /** 产品输入操作与 SDK 输入尝试分别拥有身份，传输重试只能复用同一操作。 */
 export const AGENT_INPUT_COMMAND_ID_LIMIT = 128;
 export type AgentInputCommandKind = "send" | "queue_send" | "revise" | "fork" | "continue";
-export type AgentInputCommandStatus = "pending" | "accepted" | "cancelled";
+export type AgentInputCommandStatus = "pending" | "accepted";
 export type AgentInputCommandAck = AgentCommandAck & {
   status: AgentInputCommandStatus | "unknown";
 };
@@ -247,8 +241,9 @@ export type AgentInputCommandAck = AgentCommandAck & {
 export type AgentChatChange =
   | { type: "entry_upsert"; entry: AgentEntry }
   | { type: "chat_status"; state: AgentChatStatus }
+  | { type: "model"; model: AgentChatModelBinding | null }
   | { type: "skills_changed"; skills: AgentSkillSnapshot[] }
-  | { type: "pending_decision"; pendingDecision: AgentPendingDecision | null }
+  | { type: "pending_question"; pendingQuestion: AgentPendingQuestion | null }
   | { type: "input_queue"; inputQueue: AgentInputQueueSnapshot }
   | { type: "doing"; doing: string | null }
   | { type: "token_speed"; tokenSpeed: AgentTokenSpeedSnapshot }

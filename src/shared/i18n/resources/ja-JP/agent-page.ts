@@ -95,27 +95,7 @@ export const ja_jp_agent_page = {
     cache_hit_rate: "キャッシュヒット率",
     context_window: "コンテキストウィンドウ",
   },
-  approval: {
-    manual: "手動承認",
-    auto: "自動承認",
-    manual_short: "手動承認",
-    auto_short: "自動承認",
-    tooltip: "書き込み権限の承認モード",
-    title: "プロジェクトデータを書き込み中",
-    summary: {
-      files: "ファイル {count} 件",
-      items: "項目データ {count} 件",
-      glossary: "用語ルール {count} 件",
-      text_preserve: "テキスト保護ルール {count} 件",
-      pre_replacement: "翻訳前置換ルール {count} 件",
-      post_replacement: "翻訳後置換ルール {count} 件",
-      knowledge: "プロジェクトナレッジ {count} 件",
-      prompts: "カスタムプロンプト {count} 件",
-    },
-    reject: "拒否",
-    allow_once: "今回の書き込みを許可",
-  },
-  decision: {
+  question: {
     remaining: "残り {time}",
     custom: "カスタム",
     custom_placeholder: "回答を入力 …",
@@ -133,6 +113,7 @@ export const ja_jp_agent_page = {
     send: "送信",
     stop: "停止",
     applying: "プロジェクトの変更を適用中です。完了するまで停止できません",
+    new_task: "新しいタスク",
     add_file: "ファイルを追加",
     common_instructions: "指示",
     continue: "続ける",
@@ -154,6 +135,7 @@ export const ja_jp_agent_page = {
   },
   confirm: {
     fork: "この返信から分岐して新しい会話を作成しますか？",
+    new_task: "新しい会話タスクを開始し、現在の会話内容を消去しますか …?",
     thinking_off:
       "モデルの思考をオフにすると AGENT のタスク遂行能力が大きく低下します。続けますか …?",
   },
@@ -183,14 +165,13 @@ export const ja_jp_agent_page = {
   file_saved: "ファイルを保存しました",
   error: {
     invalid_file_path: "無効なファイルパス …",
-    decision: "回答を送信できませんでした。再試行してください …",
+    question: "回答を送信できませんでした。再試行してください …",
     restore: "セッションを復元できませんでした。再試行してください …",
     connection: "接続が切れました。再接続を待っています …",
     send: "送信できませんでした。下書きは保持されています …",
     continue: "続行できませんでした。再試行してください …",
     queue_send: "メッセージを今すぐ送信できませんでした。キューに保持されています …",
     stop: "停止できませんでした。再試行してください …",
-    approval_mode: "書き込みの承認モードを更新できませんでした。再試行してください …",
     compact: "コンテキストを圧縮できませんでした。再試行してください …",
   },
   unavailable: {
@@ -222,9 +203,24 @@ export const ja_jp_agent_page = {
       b: "べ、別に照れてないし！",
       c: "またつついたら無視するんだから！",
     },
+    bump: {
+      a: "あわわ～",
+      b: "うわっ、頭ぶつけるところだったよ！",
+      c: "もっと優しく投げてよ、あいぼう～",
+    },
     dizzy: {
       a: "うぅ…目が回るよぉ…",
       b: "あいぼう、高すぎるよぉ！",
+    },
+    working: {
+      a: "うーん…どう進めるのがいいかな～",
+      b: "ちゃんと進めてるよ、少し待っててね～",
+      c: "焦らないで、あいぼう、わたしに任せて～",
+    },
+    batch_working: {
+      a: "全力で翻訳中だよ！",
+      b: "どんどん進めてるよ～",
+      c: "ふふん、これくらいのバッチ処理は余裕だよ！",
     },
     tips: {
       search_model: {
