@@ -67,7 +67,7 @@ export class ProjectStore {
   readonly qualityStatistics: ReturnType<typeof createQualityRuleStatisticsStore>;
   translationStats: ProjectTranslationStats | null = null;
   readonly pageSnapshots = new Map<
-    "files" | "prompts" | "knowledge" | "proofreading-files" | `quality:${keyof QualityRuleCounts}`,
+    "files" | "prompts" | "knowledge" | "proofreading" | `quality:${keyof QualityRuleCounts}`,
     { seq?: number; data: unknown }
   >(); // 页面查询快照与筛选、选区同属工程打开周期。
   readonly pageUi = new Map<ProjectSessionUiStateKey, unknown>(); // 卸载工作区时保留轻量页面状态。
@@ -89,6 +89,7 @@ export class ProjectStore {
     this.qualityStatistics.reset(snapshot.path);
   }
 
+  /** 仅向当前工程的路由订阅者发布页面切换。 */
   public readonly subscribe_route = (listener: () => void): (() => void) => {
     this.route_listeners.add(listener);
     return () => {
@@ -96,6 +97,7 @@ export class ProjectStore {
     };
   };
 
+  /** 工作区重挂载时恢复上次选择的页面。 */
   public readonly get_active_route = (): RouteId => this.active_route;
 
   /** 切换工程内当前页面，回到对话时同步关闭已展开的功能页。 */
@@ -135,20 +137,35 @@ export class ProjectStore {
       results: [result],
     });
   }
+
+  /** 工程关闭、搬迁或应用卸载时释放本周期持有的采样定时器与 Agent 会话。 */
+  public dispose(): void {
+    this.batch_task.dispose();
+    this.agentChat.dispose();
+  }
 }
 
 /** 工程列表刷新时保留仍处于同一打开周期的 Store。 */
 export class ProjectStoreRegistry {
   private stores = new Map<string, ProjectStore>();
-  private readonly on_agent_error: AgentErrorHandler;
+  private on_agent_error: AgentErrorHandler;
+  private readonly handle_agent_error: AgentErrorHandler = (error, kind) => {
+    this.on_agent_error(error, kind);
+  };
 
-  constructor(on_agent_error: AgentErrorHandler) {
+  /** 各工程共用应用级错误反馈入口。 */
+  constructor(on_agent_error: AgentErrorHandler = () => {}) {
     this.on_agent_error = on_agent_error;
   }
 
-  /** 应用卸载时释放全部工程的 Agent 订阅和上传。 */
+  /** 更新应用级错误反馈处理器，已有与新建工程共同生效。 */
+  public set_agent_error_handler(handler: AgentErrorHandler): void {
+    this.on_agent_error = handler;
+  }
+
+  /** 应用卸载时释放全部工程的运行态与订阅。 */
   public dispose(): void {
-    for (const store of this.stores.values()) store.agentChat.dispose();
+    for (const store of this.stores.values()) store.dispose();
     this.stores.clear();
   }
 
@@ -172,7 +189,7 @@ export class ProjectStoreRegistry {
     }
     for (const [id, store] of this.stores) {
       if (loaded.has(id)) continue;
-      store.agentChat.dispose();
+      store.dispose();
       this.stores.delete(id);
     }
   }
@@ -196,11 +213,11 @@ export class ProjectStoreRegistry {
     if (previous === undefined || snapshot.projectId === previous_id)
       return this.apply_snapshot(snapshot, payload);
 
-    const store = new ProjectStore(snapshot, this.on_agent_error);
+    const store = new ProjectStore(snapshot, this.handle_agent_error);
     store.select_route(previous.get_active_route());
     previous.agentChat.get_input().draft.copy_to(store.agentChat.get_input().draft);
     this.start_session(store, payload);
-    previous.agentChat.dispose(); // 清除在途上传，已完成附件和来源路径已交给新周期。
+    previous.dispose(); // 先交接草稿和已完成附件，再取消旧周期的在途上传。
     this.stores = new Map(
       [...this.stores].map(([id, current]) =>
         id === previous_id ? [snapshot.projectId, store] : [id, current],
@@ -229,7 +246,7 @@ export class ProjectStoreRegistry {
       if (payload.batch_tasks !== undefined) previous.update_task(payload);
       return previous;
     }
-    const store = new ProjectStore(snapshot, this.on_agent_error);
+    const store = new ProjectStore(snapshot, this.handle_agent_error);
     this.start_session(store, payload);
     this.stores.set(snapshot.projectId, store);
     return store;

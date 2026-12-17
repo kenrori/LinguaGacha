@@ -10,7 +10,7 @@ import { useDesktopState } from "@frontend/app/state/use-desktop-state";
 import { FileDropTarget } from "@frontend/widgets/interactions/file-drop-target";
 import { AppContentState } from "@frontend/widgets/app-content-state";
 import { push_error_toast } from "@frontend/app/feedback/desktop-toast";
-import type { AgentApprovalMode } from "@domain/setting";
+import { adjust_model_thinking_level } from "@domain/model";
 import { find_agent_reference_ranges, format_agent_reference } from "@shared/agent-reference";
 import { local_path_to_file_url } from "@shared/agent-workspace-file";
 import { PROJECT_FILE_EXTENSION } from "@shared/project/project-file";
@@ -41,6 +41,7 @@ import {
 import type { ModelSelectionInput } from "@shared/model-selection";
 import {
   AGENT_INPUT_QUEUE_LIMIT,
+  type AgentChatModelBinding,
   type AgentEntry,
   type AgentMessageInput,
   type AgentQueuedInput,
@@ -49,9 +50,12 @@ import { useI18n, type LocaleKey } from "@frontend/app/locale/locale-context";
 import {
   read_selected_model,
   useModelSelection,
+  type ModelSelectionController,
 } from "@frontend/features/model-selection/use-model-selection";
-import type { SettingsSnapshotPayload } from "@frontend/app/state/desktop-state-context";
-import { api_fetch } from "@frontend/app/desktop/desktop-api";
+import {
+  confirm_antigravity_risk,
+  should_confirm_antigravity_risk,
+} from "@frontend/features/model-selection/antigravity-risk";
 import { useAppNavigation } from "@frontend/app/navigation/navigation-context";
 import {
   format_agent_path_request,
@@ -73,7 +77,7 @@ import {
   useAgentTimeline,
 } from "@frontend/app/session/agent/agent-chat-context";
 import { useProjectSessionUiState } from "@frontend/app/session/project-session-ui-state-context";
-import { AgentDecision } from "./agent-decision";
+import { AgentQuestionCard } from "./agent-question";
 import { AgentLanguageControl } from "./agent-language-control";
 import { AgentComposer, type AgentComposerHandle } from "./agent-composer";
 import { AgentInlineEditor, type AgentInlineEditTarget } from "./agent-inline-editor";
@@ -122,108 +126,106 @@ type PendingThinkingOffAction =
   | { kind: "send"; message: AgentMessageInput }
   | { kind: "select_model"; change: ModelSelectionInput };
 
-/** 审批偏好属于应用设置，空态与已打开工程共用同一条写入链路。 */
-function useAgentApprovalMode() {
-  const { t } = useI18n();
-  const { settings_snapshot, apply_settings_snapshot } = useDesktopState();
-  const [updating, set_updating] = useState(false);
-
-  const change = useCallback(
-    async (approval_mode: AgentApprovalMode): Promise<void> => {
-      if (approval_mode === settings_snapshot.agent_approval_mode) return;
-      set_updating(true);
-      try {
-        const payload = await api_fetch<SettingsSnapshotPayload>("/api/settings/update", {
-          agent_approval_mode: approval_mode,
-        });
-        apply_settings_snapshot(payload);
-      } catch (error) {
-        push_error_toast(t("agent_page.error.approval_mode"), error);
-      } finally {
-        set_updating(false);
-      }
-    },
-    [apply_settings_snapshot, settings_snapshot.agent_approval_mode, t],
+/** 压缩直接执行会话命令，其余指令在空态与会话态都可预置草稿。 */
+function useAgentInstructions(options: {
+  t: ReturnType<typeof useI18n>["t"];
+  compactable: boolean | null; // 没有空闲会话时为 null，无法判断是否需要压缩。
+  composer_ref: RefObject<AgentComposerHandle | null>;
+  on_compact: () => void;
+}): readonly AgentMentionInstruction[] {
+  const { t, compactable, composer_ref, on_compact } = options;
+  return useMemo(
+    () => [
+      {
+        id: "compact_context",
+        icon: Shrink,
+        title: t("agent_page.mention.instructions.compact_context.title"),
+        description: t(
+          compactable === false
+            ? "agent_page.mention.instructions.compact_context.unnecessary"
+            : "agent_page.mention.instructions.compact_context.description",
+        ),
+        disabled: compactable !== true,
+        execute: on_compact,
+      },
+      {
+        id: "update_file",
+        icon: FileDiff,
+        title: t("agent_page.mention.instructions.update_file.title"),
+        description: t("agent_page.mention.instructions.update_file.description"),
+        execute: () => {
+          const request = format_agent_path_request(
+            t,
+            `${format_agent_reference({ kind: "skill", name: "project-operation" })}\n${t("agent_page.mention.instructions.update_file.request")}`,
+            [],
+          );
+          composer_ref.current?.append_draft(request.text, request.selection);
+        },
+      },
+      {
+        id: "change_game_font",
+        icon: Type,
+        title: t("game_font_page.title"),
+        description: t("agent_page.mention.instructions.change_game_font.description"),
+        execute: () => {
+          const request = format_agent_path_request(
+            t,
+            t("agent_page.mention.instructions.change_game_font.font_file"),
+            [],
+            format_agent_path_request(
+              t,
+              t("agent_page.mention.instructions.change_game_font.game_path"),
+              [],
+              t("agent_page.mention.instructions.change_game_font.request"),
+            ).text,
+          );
+          composer_ref.current?.append_draft(request.text, request.selection);
+        },
+      },
+      {
+        id: "export_translation",
+        icon: FileOutput,
+        title: t("app.translation_export.action"),
+        description: t("agent_page.mention.instructions.export_translation.description"),
+        execute: () => {
+          composer_ref.current?.append_draft(
+            `${t("app.translation_export.agent_request")} ${format_agent_reference({ kind: "skill", name: "project-operation" })}`,
+          );
+        },
+      },
+    ],
+    [compactable, composer_ref, on_compact, t],
   );
+}
 
+/** 绑定条目失效时回退全局主控，等级失效时按当前能力校正。 */
+function resolve_chat_selection(
+  snapshot: ModelSelectionController["snapshot"],
+  binding: AgentChatModelBinding | null,
+): Pick<ModelSelectionController, "snapshot" | "agent_thinking_level"> {
+  if (binding === null) return { snapshot };
+  const bound = snapshot.models.find((model) => model.id === binding.id);
+  if (!bound) return { snapshot };
   return {
-    mode: settings_snapshot.agent_approval_mode,
-    updating,
-    change,
+    agent_thinking_level: adjust_model_thinking_level(
+      binding.thinkingLevel,
+      bound.available_thinking_levels,
+    ),
+    snapshot: {
+      ...snapshot,
+      model_selection: { ...snapshot.model_selection, agent: bound.id },
+    },
   };
 }
 
-/** 压缩直接执行会话命令，其余指令在空态与会话态都可预置草稿。 */
-function build_agent_instructions(options: {
-  t: ReturnType<typeof useI18n>["t"];
-  compactable: boolean | null; // 没有空闲会话时为 null，无法判断是否需要压缩。
-  append_draft: (text: string, selection?: { from: number; to: number }) => void;
-  on_compact: () => void;
-}): readonly AgentMentionInstruction[] {
-  const { t } = options;
-  return [
-    {
-      id: "compact_context",
-      icon: Shrink,
-      title: t("agent_page.mention.instructions.compact_context.title"),
-      description: t(
-        options.compactable === false
-          ? "agent_page.mention.instructions.compact_context.unnecessary"
-          : "agent_page.mention.instructions.compact_context.description",
-      ),
-      disabled: options.compactable !== true,
-      execute: options.on_compact,
-    },
-    {
-      id: "update_file",
-      icon: FileDiff,
-      title: t("agent_page.mention.instructions.update_file.title"),
-      description: t("agent_page.mention.instructions.update_file.description"),
-      execute: () => {
-        const request = format_agent_path_request(
-          t,
-          `${format_agent_reference({ kind: "skill", name: "project-operation" })}\n${t("agent_page.mention.instructions.update_file.request")}`,
-          [],
-        );
-        options.append_draft(request.text, request.selection);
-      },
-    },
-    {
-      id: "change_game_font",
-      icon: Type,
-      title: t("game_font_page.title"),
-      description: t("agent_page.mention.instructions.change_game_font.description"),
-      execute: () => {
-        const request = format_agent_path_request(
-          t,
-          t("agent_page.mention.instructions.change_game_font.font_file"),
-          [],
-          format_agent_path_request(
-            t,
-            t("agent_page.mention.instructions.change_game_font.game_path"),
-            [],
-            t("agent_page.mention.instructions.change_game_font.request"),
-          ).text,
-        );
-        options.append_draft(request.text, request.selection);
-      },
-    },
-    {
-      id: "export_translation",
-      icon: FileOutput,
-      title: t("app.translation_export.action"),
-      description: t("agent_page.mention.instructions.export_translation.description"),
-      execute: () =>
-        options.append_draft(
-          `${t("app.translation_export.agent_request")} ${format_agent_reference({ kind: "skill", name: "project-operation" })}`,
-        ),
-    },
-  ];
-}
-
 /** 只警告支持思考且明确关闭思考的模型。 */
-function should_confirm_thinking_off(model: ReturnType<typeof read_selected_model>): boolean {
-  return model?.thinking_level === "OFF" && model.available_thinking_levels.includes("OFF");
+function should_confirm_thinking_off(
+  model: ReturnType<typeof read_selected_model>,
+  thinking_level: ModelSelectionController["agent_thinking_level"] | null,
+): boolean {
+  return (
+    model !== null && thinking_level === "OFF" && model.available_thinking_levels.includes("OFF")
+  );
 }
 
 /** 预填请求只交给编辑器一次，锁定时等待解锁，选区由编辑器事务应用。 */
@@ -345,10 +347,8 @@ export function AgentConversation({
   const input = useAgentInput();
   const lifecycle = useProjectLifecycle();
   const agent_actions = useAgentChatActions();
-  const model_selection = useModelSelection();
-  const approval = useAgentApprovalMode();
+  const model_selection = useModelSelection(active);
   const page_ref = useRef<HTMLDivElement | null>(null);
-  const queue_row_ref = useRef<HTMLDivElement | null>(null);
   const conversation_ref = useRef<HTMLElement | null>(null);
   const conversation_content_ref = useRef<HTMLDivElement | null>(null);
   const composer_ref = useRef<AgentComposerHandle | null>(null);
@@ -357,7 +357,7 @@ export function AgentConversation({
     following: follow_latest,
     follow_content: follow_conversation_content,
     scroll_to_end: scroll_conversation_to_end,
-    sync_scroll_top: sync_conversation_scroll_top,
+    scroll_to_top: scroll_conversation_to_top,
     activate: activate_conversation_follow,
     deactivate: deactivate_conversation_follow,
     handle_scroll: handle_conversation_scroll,
@@ -366,15 +366,14 @@ export function AgentConversation({
   const [fork_round_id, set_fork_round_id] = useState<string | null>(null); // 弹窗绑定轮次身份，提交时由后端重新校验
   const [pending_thinking_off_action, set_pending_thinking_off_action] =
     useState<PendingThinkingOffAction | null>(null);
+  const [chat_model_updating, set_chat_model_updating] = useState(false); // 当前工程对话级切模的请求中状态
   /** 页面只允许一个历史或队列目标进入原位编辑，普通 Composer 始终保持独立草稿。 */
   const [active_inline_edit, set_active_inline_edit] = useState<AgentInlineEditTarget | null>(null);
 
-  useEffect(() => {
-    if (!active) {
-      set_fork_round_id(null);
-      set_pending_thinking_off_action(null);
-    }
-  }, [active]);
+  if (!active) {
+    if (fork_round_id !== null) set_fork_round_id(null);
+    if (pending_thinking_off_action !== null) set_pending_thinking_off_action(null);
+  }
 
   const persist_reading = useCallback(
     (reading: AgentConversationReadingPosition): void => {
@@ -395,7 +394,7 @@ export function AgentConversation({
     conversation_ref,
     activate_follow: activate_conversation_follow,
     deactivate_follow: deactivate_conversation_follow,
-    sync_scroll_top: sync_conversation_scroll_top,
+    scroll_to_top: scroll_conversation_to_top,
     on_reading_change: persist_reading,
   });
 
@@ -448,14 +447,15 @@ export function AgentConversation({
       ? latest_round.id
       : null; // 仅统计成功结束的最新轮次，排除停止与失败
   // 换对话、换工程或其它入口替换历史后，原位编辑目标失去事实即自动退出。
-  useEffect(() => {
-    if (active_inline_edit === null) return;
-    const target_exists =
-      active_inline_edit.kind === "queue"
+  const inline_edit_target_exists =
+    active_inline_edit === null
+      ? true
+      : active_inline_edit.kind === "queue"
         ? inputQueue.items.some((item) => item.id === active_inline_edit.itemId)
         : edit_entry !== undefined;
-    if (!target_exists) set_active_inline_edit(null);
-  }, [active_inline_edit, edit_entry, inputQueue.items]);
+  if (active_inline_edit !== null && !inline_edit_target_exists) {
+    set_active_inline_edit(null);
+  }
 
   /** 开启跟随时在布局阶段归底。后续内容变化由统一观察入口接管。 */
   useLayoutEffect(() => {
@@ -483,12 +483,20 @@ export function AgentConversation({
     [t],
   );
 
-  const selected_agent_model = read_selected_model(model_selection, "agent");
-  const selected_search_model = model_selection.snapshot.search_models.find(
-    (item) => item.id === model_selection.snapshot.model_selection.agent_search,
+  const chat_selection = useMemo(
+    () => resolve_chat_selection(model_selection.snapshot, controls.model),
+    [model_selection.snapshot, controls.model],
   );
+  const effective_model_selection: ModelSelectionController = {
+    ...model_selection,
+    ...chat_selection,
+    updating: model_selection.updating || chat_model_updating,
+  };
+  const selected_agent_model = read_selected_model(effective_model_selection, "agent"); // 当前工程实际生效的主控模型
+  const selected_agent_thinking_level = selected_agent_model?.thinking_level ?? null;
+
   const search_model_unconfigured =
-    !model_selection.loading && selected_search_model?.configured === false; // 快照就绪后检测当前搜索模型是否仍为默认占位密钥
+    !model_selection.loading && model_selection.snapshot.model_selection.agent_search === null; // 快照就绪后检测是否尚未设置搜索模型
   const media_model_unconfigured =
     !model_selection.loading && model_selection.snapshot.model_selection.agent_media === null; // 快照就绪后检测音视频模型是否仍跟随主控模型
   const tip_context = useMemo<MascotTipContext>(
@@ -503,7 +511,7 @@ export function AgentConversation({
   const thinking_off_confirmation_required =
     !can_continue_queue &&
     !conversation_started &&
-    should_confirm_thinking_off(selected_agent_model);
+    should_confirm_thinking_off(selected_agent_model, selected_agent_thinking_level);
 
   /** 页面内所有普通发送共用同一条实际提交出口，确认框只延迟调用它。 */
   const send_message = useCallback(
@@ -543,22 +551,69 @@ export function AgentConversation({
     void send_message(message);
   };
 
+  /** 空对话修改全局默认；已产生对话记录后只修改当前工程自身，不影响全局和其他工程。 */
+  const commit_agent_model_selection = useCallback(
+    async (change: ModelSelectionInput): Promise<void> => {
+      if (!conversation_started) {
+        await model_selection.select_model({ target: "agent", ...change });
+        return;
+      }
+      // 能力校正只影响当前生效等级。重复点选同一模型时，只有显式选择等级才改写绑定。
+      if (
+        controls.model?.id === change.entry_id &&
+        (change.thinking_level === undefined ||
+          controls.model.thinkingLevel === change.thinking_level)
+      )
+        return;
+      // 已有对话从其他供应商切入 Antigravity 前先由用户确认风险。
+      const next_model = model_selection.snapshot.models.find(
+        (item) => item.id === change.entry_id,
+      );
+      if (
+        should_confirm_antigravity_risk(
+          selected_agent_model?.provider_id,
+          next_model?.provider_id,
+        ) &&
+        !(await confirm_antigravity_risk())
+      )
+        return;
+      set_chat_model_updating(true);
+      try {
+        await agent_actions.selectModel(change);
+      } catch (error: unknown) {
+        show_command_error(error, "app.feedback.save_failed");
+      } finally {
+        set_chat_model_updating(false);
+      }
+    },
+    [
+      agent_actions,
+      controls.model,
+      conversation_started,
+      model_selection,
+      selected_agent_model?.provider_id,
+      show_command_error,
+    ],
+  );
+
   /** 已有对话切到关闭思考前先挂起确认，否则直接保存选择；返回 true 时通知触发入口关闭自身以让出焦点。 */
   const change_agent_model_selection = (change: ModelSelectionInput): boolean => {
-    const next_model = model_selection.snapshot.models.find(
-      (model) => model.id === change.entry_id,
-    );
-    const next_level = change.thinking_level ?? next_model?.thinking_level;
+    const next_level =
+      change.thinking_level ??
+      (change.entry_id === selected_agent_model?.id
+        ? selected_agent_thinking_level
+        : model_selection.snapshot.models.find((item) => item.id === change.entry_id)
+            ?.thinking_level);
     if (
       conversation_started &&
       selected_agent_model !== null &&
-      selected_agent_model.thinking_level !== "OFF" &&
+      selected_agent_thinking_level !== "OFF" &&
       next_level === "OFF"
     ) {
       set_pending_thinking_off_action({ kind: "select_model", change });
       return true;
     }
-    void model_selection.select_model({ target: "agent", ...change });
+    void commit_agent_model_selection(change);
     return false;
   };
 
@@ -568,20 +623,20 @@ export function AgentConversation({
       show_command_error(error, "agent_page.error.compact");
     });
   }, [agent_actions, show_command_error]);
-  const instructions = build_agent_instructions({
+  const instructions = useAgentInstructions({
     t,
     compactable,
-    append_draft: (text, selection) => composer_ref.current?.append_draft(text, selection),
+    composer_ref,
     on_compact: compact_context,
   });
 
-  /** 发送失败保留确认框。模型更新沿用通用控制器自身的错误提示与恢复。 */
+  /** 发送失败保留确认框；模型更新由提交入口自行反馈错误后关闭。 */
   const confirm_pending_thinking_off_action = async (): Promise<void> => {
     const action = pending_thinking_off_action;
     if (action === null) return;
     if (action.kind === "select_model") {
-      await model_selection.select_model({ target: "agent", ...action.change });
-      set_pending_thinking_off_action(null);
+      set_pending_thinking_off_action(null); // 先关闭思考提示框，避免后续切入反重力时叠加两层确认框
+      await commit_agent_model_selection(action.change);
     } else if (await send_message(action.message)) {
       set_pending_thinking_off_action(null);
     }
@@ -636,7 +691,7 @@ export function AgentConversation({
         input.replace_history(target.message.text, message.text);
       }
     },
-    [active_inline_edit, agent_actions, input],
+    [agent_actions, active_inline_edit, input],
   );
 
   /** 保存成功和取消共用同一关闭入口。失败由原位编辑器保留草稿。 */
@@ -732,8 +787,8 @@ export function AgentConversation({
   // 状态区只在存在内容时占位。容量判断与共享队列上限保持同源。
   const has_input_queue = inputQueue.items.length > 0;
   const queue_full = inputQueue.items.length >= AGENT_INPUT_QUEUE_LIMIT;
-  const pending_decision = controls.pendingDecision;
-  const input_transition = useAgentInputTransition(pending_decision, composer_ref, active);
+  const pending_question = controls.pendingQuestion;
+  const input_transition = useAgentInputTransition(pending_question, composer_ref, active);
 
   const composer_locked =
     !active ||
@@ -888,7 +943,7 @@ export function AgentConversation({
           >
             <AgentTaskStatus doing={controls.doing} running={is_running} />
             {has_input_queue ? (
-              <div ref={queue_row_ref} className="agent-page__status-queue-row">
+              <div className="agent-page__status-queue-row">
                 <AgentInputQueue
                   queue={inputQueue}
                   disabled={
@@ -930,28 +985,28 @@ export function AgentConversation({
               active={active}
               agent_running={is_running || compacting}
               chat_running={controls.state === "running"}
-              attention={pending_decision !== null}
+              attention={pending_question !== null}
               has_error={
                 controls.transport === "restore_failed" || controls.transport === "disconnected"
               }
-              has_queue={has_input_queue && pending_decision === null}
               restoring={agent_restoring}
               tip_context={tip_context}
-              queue_ref={queue_row_ref}
+              status_zone_ref={input_transition.status_ref}
               completed_round_id={completed_round_id}
               exported_round_id={controls.exportedRoundId}
               on_open_model_settings={() => navigate_to_route("model")}
             />
             <div
-              ref={input_transition.decision_ref}
-              className="agent-page__decision-slot"
-              inert={pending_decision === null || undefined}
+              ref={input_transition.question_ref}
+              className="agent-page__question-slot"
+              inert={pending_question === null || undefined}
             >
-              {input_transition.visible_decision === null ? null : (
-                <AgentDecision
-                  decision={input_transition.visible_decision}
-                  // 离场内容仍挂载，只让前台待决卡片响应 Esc。
-                  active={active && pending_decision !== null}
+              {input_transition.visible_question === null ? null : (
+                <AgentQuestionCard
+                  key={input_transition.visible_question.id} // 切换问题时丢弃上一题的自定义草稿。
+                  pending={input_transition.visible_question}
+                  // 离场内容仍挂载，只让前台提问卡片响应 Esc。
+                  active={active && pending_question !== null}
                   title_ref={input_transition.title_ref}
                 />
               )}
@@ -986,13 +1041,10 @@ export function AgentConversation({
                 queue_full={queue_full}
                 context={controls.context}
                 usage={controls.usage}
-                approval_mode={approval.mode}
-                approval_disabled={approval.updating}
-                model_selection={model_selection}
+                model_selection={effective_model_selection}
                 input_state={input}
                 on_send={submit_message}
                 on_agent_model_select={change_agent_model_selection}
-                on_approval_mode_change={(mode) => void approval.change(mode)}
                 on_stop={stop}
               />
             </div>
@@ -1004,7 +1056,7 @@ export function AgentConversation({
         description={t("agent_page.confirm.thinking_off")}
         submitting={
           pending_thinking_off_action?.kind === "select_model"
-            ? model_selection.updating
+            ? effective_model_selection.updating
             : controls.command === "send"
         }
         onConfirm={confirm_pending_thinking_off_action}

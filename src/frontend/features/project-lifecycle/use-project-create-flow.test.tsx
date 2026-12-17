@@ -3,6 +3,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LocaleProvider } from "@frontend/app/locale/locale-provider";
 import { ProjectStore } from "@frontend/app/state/project-store-registry";
+import {
+  PROJECT_LANGUAGE_PREFERENCE_STORAGE_KEY,
+  read_project_language_preference,
+} from "@frontend/features/project-language/project-language-preference";
 import { create_desktop_bridge_api_mock } from "../../../test/desktop-bridge-mock";
 import { useProjectCreateFlow } from "./use-project-create-flow";
 
@@ -28,7 +32,7 @@ const store = new ProjectStore({
   quality_rule_counts: { glossary: 0, text_preserve: 0, pre_replacement: 0, post_replacement: 0 },
   settings: null,
 });
-let flow: ReturnType<typeof useProjectCreateFlow>;
+let flow!: ReturnType<typeof useProjectCreateFlow>;
 let root: Root;
 
 function Probe() {
@@ -42,10 +46,9 @@ function Probe() {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.state.settings_snapshot = { project_save_mode: "SOURCE", project_fixed_path: "" };
-  mocks.api.mockImplementation(async (route: string) => {
-    if (route.endsWith("/default-name")) return { project_name: "game" };
-    return { project: store.snapshot };
-  });
+  mocks.api.mockImplementation(async (route: string) =>
+    route.endsWith("/default-name") ? { project_name: "game" } : { project: store.snapshot },
+  );
   vi.stubGlobal(
     "desktopApp",
     create_desktop_bridge_api_mock({
@@ -67,17 +70,25 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  localStorage.removeItem(PROJECT_LANGUAGE_PREFERENCE_STORAGE_KEY);
   vi.unstubAllGlobals();
 });
 
-it("直接创建临时工程，不预先解析正式保存路径", async () => {
-  await expect(flow.create_temporary_project()).resolves.toBe(store);
-  expect(mocks.api).toHaveBeenCalledOnce();
-  expect(mocks.api.mock.calls[0]?.[0]).toBe("/api/session/project/create-temporary");
+it("按确认语言创建临时工程并记住偏好，失败时保留原偏好", async () => {
+  const chosen = { source_language: "EN", target_language: "JA" } as const;
+  await expect(flow.create_temporary_project(chosen)).resolves.toBe(store);
   expect(window.desktopApp.pickProjectSavePath).not.toHaveBeenCalled();
+  expect(read_project_language_preference()).toEqual(chosen);
+
+  mocks.api.mockRejectedValueOnce(new Error("busy"));
+  await expect(
+    flow.create_temporary_project({ source_language: "KO", target_language: "ZH" }),
+  ).resolves.toBeNull();
+  expect(mocks.error).toHaveBeenCalledOnce();
+  expect(read_project_language_preference()).toEqual(chosen);
 });
 
-it("SOURCE 按素材名称和目录解析转正路径", async () => {
+it("按 SOURCE、无锚点另存为与 FIXED 首次设目录解析保存路径", async () => {
   const anchor_paths = ["E:/sources/game/data.txt", "E:/sources/game/notes.txt"];
   await expect(flow.resolve_project_save_path({ anchor_paths })).resolves.toBe(
     "E:/sources/game/game.lg",
@@ -85,16 +96,12 @@ it("SOURCE 按素材名称和目录解析转正路径", async () => {
   expect(mocks.api).toHaveBeenCalledWith("/api/session/project/default-name", {
     source_paths: anchor_paths,
   });
-});
 
-it("显式名称在无来源的 SOURCE 模式下进入另存为", async () => {
   await expect(flow.resolve_project_save_path({ custom_name: "新工程" })).resolves.toBe(
     "E:/manual.lg",
   );
   expect(window.desktopApp.pickProjectSavePath).toHaveBeenCalledWith("新工程.lg");
-});
 
-it("FIXED 首次选择目录后保存设置并解析目标", async () => {
   mocks.state.settings_snapshot.project_save_mode = "FIXED";
   await expect(flow.resolve_project_save_path({ custom_name: "新工程" })).resolves.toBe(
     "E:/fixed/新工程.lg",

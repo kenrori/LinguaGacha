@@ -1,26 +1,68 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, it, vi } from "vitest";
 import { agent_tool_call } from "../../../test/agent-tool-fixture";
-import { describe, expect, it, vi } from "vitest";
-import { validateToolArguments, type ToolCall } from "@earendil-works/pi-ai";
+import {
+  create_fixture,
+  run_ws,
+  read_json,
+  item_fp,
+  write_rows,
+} from "../../../test/agent-workspace-service-fixture";
+import { project_knowledge_fingerprint } from "../../project/project-knowledge";
+import { AGENT_WORKSPACE_PATHS, AGENT_WORKSPACE_CHANGES } from "../workspace/paths";
 import { create_agent_workspace_apply_tool } from "./workspace-apply";
-import type { AgentWorkspacePort } from "../workspace/service";
 
-describe("workspace_apply", () => {
-  it("自动提交并返回服务回执，拒绝额外参数", async () => {
-    const result = { status: "applied", changes: { items: { updated: 2 } } };
-    const apply_workspace = vi.fn<AgentWorkspacePort["apply_workspace"]>(async () => result);
-    const tool = create_agent_workspace_apply_tool({
-      workspace: { apply_workspace },
-      approval: { read_mode: () => "auto", wait_for_decision: vi.fn() },
-    });
-    expect(() =>
-      validateToolArguments(tool, {
-        type: "toolCall",
-        id: "apply",
-        name: tool.name,
-        arguments: { target: "items" },
-      } as ToolCall),
-    ).toThrow();
-    expect((await tool.execute({}, ...agent_tool_call("apply"))).details).toEqual(result);
-    expect(apply_workspace).toHaveBeenCalledWith(undefined);
+it("知识投影与指纹漂移，纯知识与混合变更均直接入事务提交", async () => {
+  const f = await create_fixture();
+  const tool = create_agent_workspace_apply_tool(f.service);
+  const apply = async () => (await tool.execute({}, ...agent_tool_call("apply"))).details;
+  const read_text = () =>
+    fs.readFileSync(path.join(f.workspace_root, AGENT_WORKSPACE_PATHS.knowledge), "utf8");
+  f.knowledge.stored = "old";
+  await run_ws(f);
+  expect(
+    read_json(path.join(f.workspace_root, AGENT_WORKSPACE_PATHS.projectMeta))["knowledge"],
+  ).toEqual({
+    fp: project_knowledge_fingerprint("old"),
+  });
+  expect(read_text()).toBe("old");
+
+  f.knowledge.stored = "new";
+  f.revisions.knowledge = 2;
+  write_rows(f.workspace_root, AGENT_WORKSPACE_CHANGES.knowledge.updates.path, [
+    { text: "stale", fp: project_knowledge_fingerprint("old") },
+  ]);
+  expect(await apply()).toMatchObject({
+    status: "rejected",
+    rejected: [{ scope: "knowledge", reason: "fp_mismatch" }],
+    cleared: true,
+  });
+  const read_items = vi.spyOn(f.cache.items, "readItems");
+  await run_ws(f);
+  expect(read_text()).toBe("new");
+  expect(read_items).not.toHaveBeenCalled();
+
+  write_rows(f.active_path(), AGENT_WORKSPACE_CHANGES.knowledge.updates.path, [
+    { text: "dec", fp: project_knowledge_fingerprint("new") },
+  ]);
+  expect(await apply()).toMatchObject({
+    status: "applied",
+    applied: { knowledge: { updated: 1 } },
+    cleared: true,
+  });
+
+  f.knowledge.stored = "dec";
+  f.revisions.knowledge = 3;
+  await run_ws(f);
+  write_rows(f.active_path(), AGENT_WORKSPACE_CHANGES.knowledge.updates.path, [
+    { text: "mix", fp: project_knowledge_fingerprint("dec") },
+  ]);
+  write_rows(f.active_path(), AGENT_WORKSPACE_CHANGES.items.updates.path, [
+    { item_id: 1, fp: item_fp(f.active_path(), 1), dst: "译文" },
+  ]);
+  expect(await apply()).toMatchObject({
+    status: "applied",
+    applied: { knowledge: { updated: 1 }, items: { updated: 1 } },
   });
 });

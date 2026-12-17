@@ -5,7 +5,7 @@ description: 翻译、审校、分析、修改 PDF 文件前必须加载
 
 内置解析器不识别 PDF，原稿经 `generic-package` 封装为 `.generic` 资产进入工程。处理 PDF 通用包时同时加载 `generic-package`。
 
-阶段例外：PDF 翻译须结合原页版面、图表与图像判断，在当前对话中按每组约 `5` 页逐组翻译（走 `translation` 的当前对话分支，不调用 `batch_item_translation`）。
+阶段例外：PDF 翻译须结合原页版面、图表与图像判断，在当前对话中按每组 `10` 页逐组翻译（走 `translation` 的当前对话分支，不调用 `batch_item_translation`）。
 
 # 来源调查
 
@@ -23,27 +23,26 @@ description: 翻译、审校、分析、修改 PDF 文件前必须加载
 
 ## 环境与依赖
 
-PDF 脚本入口从本技能 `read_skill` 返回的 `base_url` 动态导入。任何阶段首次使用前，先调用 `missingDependencies()` 检查共享 npm 环境的依赖缺口：
+PDF 脚本入口通过 `@lg-skill/pdf/scripts/pdf.mjs` 导入。任何阶段首次使用前，先核对共享 npm 环境缺口：
 
 ```js
 import { npm } from '@lg/npm';
-const pdf = await import(new URL('scripts/pdf.mjs', base_url).href);
-const missing = pdf.missingDependencies();
-if (missing.length) {
-  await npm.run(['install', '--save-exact', ...missing]);
-}
+import * as pdf from '@lg-skill/pdf/scripts/pdf.mjs';
+
+console.log({ missing: npm.missing(pdf.NPM_DEPENDENCIES) });
 ```
 
-- 存在缺口时，先告知用户「首次处理 PDF 需要下载约 15–20 MB 的 npm 依赖，后续跨工程复用」，再执行安装。
-- 安装完成后，在**下一次** `workspace_run` 调用中再运行依赖 `mupdf` 的脚本（同一次调用内无法加载刚安装的包）。
-- `@lg/pdf` 只导出 `printPdf(html)`，由应用宿主打印静态 HTML 为 PDF 字节（不执行脚本、不加载外部资源）；需要底层 MuPDF 对象时直接 `import * as mupdf from 'mupdf'`。
+- **告知与补齐**：`missing` 为空时直接继续；存在缺口时，先告知用户「首次处理 PDF 需要下载约 15–20 MB 的 npm 依赖，后续跨工程复用」（仅更新版本时说明按变更下载），再在独立调用中执行 `await npm.run(['install', '--save-exact', ...missing])`。
+- **跨调用生效**：安装或升级完成后，在**下一次** `workspace_run` 调用中再运行依赖 `mupdf` 等已更新包的脚本。
+- **打印与底层能力**：`@lg/pdf` 只导出 `printPdf(html)`，由应用宿主打印静态 HTML 为 PDF 字节（不执行脚本、不加载外部资源）；需要底层 MuPDF 对象时直接 `import * as mupdf from 'mupdf'`。
 
 ## 准备与封包
 
 调用 `pdf.prepareAndPack(source, output)` 读取一次原稿，冻结 `source.pdf`，为每页生成记录并封装为 `.generic` 包（内置 `source.pdf`、`items.json`、`pdf.json`、`README.md` 及写回脚本）：
 
 ```js
-const pdf = await import(new URL('scripts/pdf.mjs', base_url).href);
+import * as pdf from '@lg-skill/pdf/scripts/pdf.mjs';
+
 const packed = await pdf.prepareAndPack('uploads/book.pdf', 'work/book.pdf.generic');
 console.log(packed); // { output_path, pages, digest, ... }
 ```
@@ -60,7 +59,7 @@ console.log(packed); // { output_path, pages, digest, ... }
 
 正式 PDF 通用包在 `sources/<file_path>/` 展开，底稿位于 `sources/<file_path>/source.pdf`，文档摘要位于 `pdf.json` 的 `digest`。`items.json` 按原稿页序每页占 1 条（`row_number === page - 1`；`page` 为 1 基原稿页码，MuPDF 页索引为 0 基）。
 
-- 源记录中出现的 `[PAGE N - NO TEXT]`、`[PAGE N - DUPLICATED PAGE]` 均为防冲突占位标识，**译稿 `dst` 只写实际 Markdown 正文，不翻译也不复制这类标识**。
+- 源记录中的 `[PAGE N - NO TEXT]`、`[PAGE N - DUPLICATED PAGE]` 均为防冲突占位标识，**译稿 `dst` 只写实际 Markdown 正文，不翻译也不复制这类标识**。
 - 原稿页与输出页独立：内容归属与覆盖统计按原稿页追踪；排版问题按输出页定位，输出页数与页码会随译稿排版变化。
 
 页面四态处置与写回规则：
@@ -73,47 +72,57 @@ console.log(packed); // { output_path, pages, digest, ... }
 |省略原页|修改包内 `items.json` 该页 `omit: true` 并重打包替换，同时条目设为 `EXCLUDED`|不输出该页，结束连续排版|
 
 - **跨页内容归属**：跨页段落、表格或图注可整体归入其中一页，其余被接管页提交 `dst: ""` 与 `status: "PROCESSED"`；调整跨页归属时同批提交全部受影响条目，确保无遗漏、无重复。
-- **修改包内私有配置**：调整 `omit`、`background` 或 `notes` 时，将 `sources/<file_path>/` 复制到 `work/` 新目录修改 `items.json`（保持 `message` 与数组顺序不变），调用 `@lg/generic` 的 `pack()` 重打包，再按 `project-operation` 的 `files.replaces`（`inheritance_mode: "inherit"`）就地替换，已有译文自动继承。
+- **修改包内私有配置**：调整 `omit`、`background` 或 `notes` 时，尽量汇总同阶段确认的变更后一次性重打包替换。将 `sources/<file_path>/` 复制到 `work/` 新目录修改 `items.json`（保持 `message` 与数组顺序不变），调用 `@lg/generic` 的 `pack()` 重打包，再按 `project-operation` 的 `files.replaces`（`inheritance_mode: "inherit"`）就地替换，已有译文自动继承。
 
 ## 分组与视觉翻译
 
-- 按原稿页序分组，每组约 `5` 页，跨页段落、表格与图注涉及的页保持在同一业务单元。
+- 按原稿页序分组，每组 `10` 页，跨页段落、表格与图注涉及的页保持在同一业务单元。
 - 多栏、表格、扫描页、图注、公式或无内嵌文字的页面，必须渲染原页并通过 `ws.emitImage` 查看确认，跨页内容连同邻页查看。
 - 每页译稿须覆盖正文、标题、列表、表格、数字、单位、图注、注释和引用；确认无需翻译的页设为 `EXCLUDED`，缺少决定性事实时保持 `NONE` 并记为未决。
 
 ## 阅读原页与裁剪
 
-用 `pdf.renderPage(source, { page, scale, region? })` 渲染整页或区域，再用 `ws.emitImage` 查看。区域坐标以旋转后页面左上角为原点，按 `scale = 1` 计量，`region.page` 须与 `page` 一致。
+按页数与细节要求选择渲染方式，再经 `ws.emitImage(path)` 查看：
+
+- **整页概览**：使用 `pdf.renderPages(source, requests)` 批量渲染，再用 `Promise.all` 并发 `ws.emitImage` 发送同批页面。
+- **局部裁剪**：整页下小字、密集表格或图注辨认不清时，回到原页改用 `pdf.renderPage(source, { page, scale, region })` 裁剪局部后查看（保留完整行、图例与图注；放大不会恢复原稿缺失细节）。
+- **坐标基准**：裁剪区域坐标须取自 PDF 原页（而非 `ws.emitImage` 回执尺寸），以旋转后页面左上角为原点、按 `scale = 1` 计量，且 `region.page` 须与 `page` 一致。
 
 ```js
 import { writeFile } from 'node:fs/promises';
-const pdf = await import(new URL('scripts/pdf.mjs', base_url).href);
+import * as pdf from '@lg-skill/pdf/scripts/pdf.mjs';
 const source = 'sources/book.pdf.generic/source.pdf';
+const targetEdge = 1600;
 
-// 整页概览
+// 整页概览：批量渲染并并发看图
 const info = await pdf.inspect(source);
-const page1 = info.pages[0];
-await writeFile(
-  'work/page-1.png',
-  await pdf.renderPage(source, { page: 1, scale: 1920 / Math.max(page1.width, page1.height) }),
+const batch = info.pages.slice(0, 10);
+const images = await pdf.renderPages(
+  source,
+  batch.map((page) => ({ page: page.page, scale: targetEdge / Math.max(page.width, page.height) })),
 );
-await ws.emitImage('work/page-1.png');
+const files = await Promise.all(
+  batch.map(async (page, index) => {
+    const file = `work/page-${page.page}.png`;
+    await writeFile(file, images[index]);
+    return file;
+  }),
+);
+await Promise.all(files.map((file) => ws.emitImage(file)));
 
-// 局部裁剪（保留完整表格行、图例和图注）
+// 局部裁剪：按原页 scale = 1 坐标截取完整表格行、图例与图注
 const region = { page: 1, x: 40, y: 80, width: 400, height: 240 };
-const maxEdge = 3840;
 await writeFile(
   'work/detail.png',
   await pdf.renderPage(source, {
     page: region.page,
     region,
-    scale: maxEdge / Math.max(region.width, region.height),
+    scale: targetEdge / Math.max(region.width, region.height),
   }),
 );
-await ws.emitImage('work/detail.png', { maxEdge });
+await ws.emitImage('work/detail.png');
 ```
 
-- 整页概览用默认看图尺寸；密集小字优先裁剪，再按相同 `maxEdge` 渲染与发送（按工具实际返回尺寸判断有效细节，放大不恢复原稿缺失细节）。
 - 需要提取字体、坐标等底层结构时，直接 `import * as mupdf from 'mupdf'`，同一脚本内复用原稿字节，并用 `try/finally` 释放 `page`、结构化文本与 `document`。
 - 需要拼接多个区域或在图片上标注中文时，读取 [区域拼接与标注](references/image-tools.md)。
 
@@ -133,7 +142,7 @@ await ws.emitImage('work/detail.png', { maxEdge });
 
 - 写回报错时，按返回的页号与位置修正对应条目，重新提交并再次写回，直到成功。
 - 记录最终生成的输出页数量，供交付汇报使用。
-- 仅翻译流程只核验写回成功与输出页数，不逐页查看渲染图；审校或交付验证时再按「视觉复核与常见问题」看图检查。
+- 仅翻译流程只核验写回成功与输出页数，不逐页查看渲染图；审校或交付验证时按「视觉复核与常见问题」执行。
 
 # 写回与验证
 
@@ -142,11 +151,11 @@ await ws.emitImage('work/detail.png', { maxEdge });
 预览检查与正式交付共用源包自带的 `writeback.mjs`，输入来自本次 `generateFiles()` 返回的 `<writeback.input_path>/<file_path>/items.json`：
 
 ```js
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { generateFiles } from '@lg/project';
-const pdf = await import(new URL('scripts/pdf.mjs', base_url).href);
+import * as pdf from '@lg-skill/pdf/scripts/pdf.mjs';
 
 const generated = await generateFiles();
 const asset = 'book.pdf.generic';
@@ -160,21 +169,8 @@ const result = await build({
   itemsPath: path.join(generated.writeback.input_path, asset, 'items.json'),
   output,
 });
-if (result.path === null) {
-  console.log({ output_path: null, output_pages: 0 });
-} else {
-  const info = await pdf.inspect(result.path);
-  console.log({ output_path: result.path, output_pages: info.pages.length });
-  const page = info.pages[0];
-  await writeFile(
-    'work/preview/page-1.png',
-    await pdf.renderPage(result.path, {
-      page: 1,
-      scale: 1920 / Math.max(page.width, page.height),
-    }),
-  );
-  await ws.emitImage('work/preview/page-1.png');
-}
+const output_pages = result.path === null ? 0 : (await pdf.inspect(result.path)).pages.length;
+console.log({ output_path: result.path, output_pages });
 ```
 
 - `output` 所在目录须先创建，文件本身须尚未存在（防止覆盖既有产物）。
@@ -183,18 +179,33 @@ if (result.path === null) {
 
 ## 视觉复核与常见问题
 
-审校、排版微调或最终交付核验时，按工具图片额度分批渲染输出页并结合 `ws.emitImage` 核对阅读顺序与版式：
+审校、交付验证或用户要求排版精修时执行。同一次完整任务内，审校与交付验证共享 **1 轮**全量输出页视觉复核；若审校阶段已完成复核且后续未再改动译稿或包配置，交付阶段直接复用结论，不重复看图。
 
-|观察到的问题|处理动作|
+### 1. 第 1 轮核验与问题分级
+
+按「阅读原页与裁剪」的方式以每组 `10` 页调用 `pdf.renderPages` 渲染输出页，并用 `Promise.all` 并发 `ws.emitImage` 核对阅读顺序与版式。常规自动流程优先处理硬缺陷，不为了软排版瑕疵反复返工：
+
+|级别|观察到的问题|处理动作|
+|---|---|---|
+|硬缺陷|方框、缺字或公式异常|核对字符与公式源文并修正；受字体或排版能力限制时记录具体位置|
+|硬缺陷|表格过宽、单元格裁切或列错位|保持数据对应关系，按语义拆分表格并补全表头|
+|硬缺陷|图像标注不清或关键嵌图裁剪缺项|核对原页，重新选取包含完整图例、单位、标记和图注的区域|
+|硬缺陷|背景文字叠印或遮挡正文|重选干净背景区域或移除 `background`，重打包替换|
+|硬缺陷|跨页遗漏、重复、错序，或图注错位破坏语义对应|核对来源与被接管条目，同批修正全部受影响条目|
+|软瑕疵|标题孤悬、图注与图像轻度跨页分离、局部留白偏多|首轮可顺手合批微调 Markdown 内容组织，**不得为了消除连锁分页波动而多轮返工**|
+
+### 2. 合批修复、验收与看图上限
+
+- **合批提交与写回**：第 1 轮整份核验结束后，先合并提交确认的译稿修改（`items.updates`）；若需修改包内 `omit` 或 `background`，汇总后一次性重打包并单独提交 `files.replaces`（不可与 `items.updates` 混批）；随后重跑 `writeback.mjs` 确认编译无报错。
+- **修后验收与看图上限**：常规自动流程上限为 **1 轮全量 + 最多 1 次定点复核，严禁进入第 3 轮看图循环**，按实际改动分流：
+
+|改动情形|验收与看图动作|
 |---|---|
-|方框、缺字或公式异常|核对字符与公式源文，修正后复查渲染；字体或排版受限时记录具体位置|
-|表格过宽或单元格裁切|保持数据对应关系，按语义拆分表格并补全表头，重新检查分页|
-|图像标注不清或裁剪缺项|放大原页核对，重新选取包含完整图例、单位、标记和图注的区域|
-|标题孤悬或图注与图像分离|调整相关 Markdown 内容组织，重新查看输出衔接|
-|背景文字叠印或遮挡正文|重选干净背景区域或移除 `background`，重打包替换后复查|
-|跨页遗漏、重复或错序|核对来源与被接管条目，同批修正全部受影响条目并复查连续排版段|
+|无改动，或仅纯文字小改|无改动直接沿用当前产物；仅纯文字小改时重跑 `writeback.mjs` 编译无报错即通过，不再重看渲染图|
+|修改嵌图裁剪、表格拆分、`background` 或修复硬缺陷|仅对受影响的少数连续排版段做最多 1 次定点渲染看图复核；若定点复核后仍有收口修改，须再跑一次 `writeback.mjs` 确认最终产物编译无报错并更新输出页数|
 
-译稿长度、尺寸或背景变化会改变后续输出分页。修正后按原页身份、标题或内容片段重新定位受影响的连续排版段及其与保留原页的衔接，不沿用旧输出页码。看图或打印宿主失败时保留工作材料，如实说明未完成的核验范围。
+- **分页重定位与容错**：译稿长度、尺寸或背景变化会改变后续输出分页。定点复核时按原页身份、标题或内容片段重新定位受影响的连续排版段及其与保留原页的衔接，不沿用旧输出页码。看图或打印宿主失败时保留工作材料，如实说明未完成的核验范围。
+- **止损与指定精修**：定点复核后仍受字体或自动分页限制的局部瑕疵保持现状并记入汇报。用户明确针对特定页面要求排版精修时，围绕指定页段执行并定点复核，不受全册首轮限制，但仍避免无休止拉锯。
 
 # 交付说明
 
@@ -202,5 +213,6 @@ if (result.path === null) {
 - **预览边界**：内部排版检查生成的预览 PDF 默认不在回复中提供下载链接；用户明确要求查看或下载预览时提供链接，并标明“排版预览”。
 - **汇报要点**：正式 PDF 按 `project-operation` 的「导出与交付」生成并交付，汇报时说明：
   - 交付路径、原稿页数、输出页数，以及各处置统计（译稿、空译稿接管、保留原页、省略原页、未决）
-  - 视觉复核覆盖范围与修复的排版问题
-  - 剩余限制或未决事项（例如未看图核验范围、缺字位置或整份无输出页）
+  - 视觉复核覆盖范围（区分全量复核与定点复核范围）与修复的排版问题
+  - 剩余限制、未决事项或保留的轻微版式瑕疵（例如未看图核验范围、缺字位置、整份无输出页或受自动分页限制的局部版式）
+  - **精修提示**：明确告知用户，针对特定页面的进一步排版精修（如反复微调分页衔接、标题孤悬或图注位置）耗时较长且收益不确定，如有需要请指定页面或问题提出要求

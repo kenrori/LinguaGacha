@@ -1,3 +1,4 @@
+import type { KnowledgeFile } from "../../shared/project-knowledge";
 import { image_record_identities } from "../file/image/image-format";
 import { read_image_package } from "../file/image/image-package";
 import { resolve_app_locale } from "../../domain/app-language";
@@ -34,7 +35,12 @@ import type { WorkbenchImportFilesPreview } from "../../shared/workbench/workben
 import { get_section_revision, ProjectDataReader } from "./project-data-reader";
 import { inherit_completed_translations } from "./project-translation-inheritance";
 import type { ProjectFileRecord } from "./project-file-records";
-import type { JsonRecord, JsonValue, MutableJsonRecord } from "../../domain/json";
+import {
+  read_json_string,
+  type JsonRecord,
+  type JsonValue,
+  type MutableJsonRecord,
+} from "../../domain/json";
 import { ProjectDatabase, type ProjectAssetRecord } from "../database/database-operations";
 import { FileFormatService } from "../file/file-format-service";
 import {
@@ -67,6 +73,10 @@ import type { ProjectWriteResult } from "../../shared/project-event";
 import { compute_project_prefilter_items } from "./project-write-state";
 
 import * as AppErrors from "../../shared/error";
+
+// 同一物理来源可同时用于新增和多条替换，失败必须指向具体输入记录。
+type FileSourceFailure = { op: "create" | "replace"; record: number; message: string };
+type FileSourceInput = { original_source_path?: string }; // 回执沿用调用方提供的路径，解析使用本机路径。
 
 type ProjectFileSection = Record<string, ProjectFileRecord>;
 
@@ -130,7 +140,7 @@ export class ProjectContentService {
     this.log_manager = log_manager;
   }
 
-  /** 识别只持有来源目录占用，审批前不准备或改写游戏。 */
+  /** 识别只持有来源目录占用，不准备或改写游戏目录。 */
   public async inspect_sources(
     source_paths: readonly string[],
     orders?: readonly GodotPackOrder[],
@@ -225,8 +235,9 @@ export class ProjectContentService {
     expectedSectionRevisions: ProjectExpectedSectionRevisions;
     revisionSections: ProjectDataSection[];
     sourcePaths?: readonly string[];
-    creates: readonly ProjectFileCreate[];
-    replaces?: readonly ProjectFileReplace[];
+    knowledgeUpdate?: KnowledgeFile; // 文件批次同事务附带的工程知识更新。
+    creates: readonly (ProjectFileCreate & FileSourceInput)[];
+    replaces?: readonly (ProjectFileReplace & FileSourceInput)[];
     updates: readonly ProjectFileUpdate[];
     deletes: readonly string[];
     signal: AbortSignal;
@@ -236,11 +247,12 @@ export class ProjectContentService {
         write: ProjectWriteResult;
         sectionRevisions: ProjectDataSectionRevisions;
         files: AppliedFiles;
+        knowledgeUpdated: boolean; // 显式附带的工程知识内容是否实际发生变化。
         directory_changes: string[];
       }
     | {
         kind: "source_failed";
-        failures: { source_path: string; message: string }[];
+        failures: FileSourceFailure[];
         directory_changes: string[];
       }
   > {
@@ -270,7 +282,7 @@ export class ProjectContentService {
       directory_changes: [],
     };
     const entries: (DiscoveredSource & { record: number })[] = [];
-    const failures: { source_path: string; message: string }[] = [];
+    const failures: FileSourceFailure[] = [];
     if (args.creates.length) {
       const service = await this.create_format_service(args.projectPath);
       const imported = await service.with_source_directories(
@@ -280,13 +292,15 @@ export class ProjectContentService {
             const discovered = await this.collect_file_create_entries(service, create, signal);
             if (!discovered.length)
               failures.push({
-                source_path: create.source_path,
+                op: "create",
+                record,
                 message: "No supported files found.",
               });
             for (const entry of discovered) {
               if (entry.source.kind === "failure")
                 failures.push({
-                  source_path: create.source_path,
+                  op: "create",
+                  record,
                   message: String(entry.source.error),
                 });
               else entries.push({ ...entry, record });
@@ -309,12 +323,13 @@ export class ProjectContentService {
         if (parsed.file_drafts.some((file) => file.file_path === failure.file_path)) continue;
         const entry = entries.find((entry) => entry.file_path === failure.file_path)!;
         failures.push({
-          source_path: args.creates[entry.record]!.source_path,
+          op: "create",
+          record: entry.record,
           message: String(failure.error),
         });
       }
     }
-    for (const replace of replaces) {
+    for (const [record, replace] of replaces.entries()) {
       const service = await this.create_format_service(args.projectPath);
       const replacement = await service.with_source_directories(
         [replace.source_path],
@@ -334,7 +349,8 @@ export class ProjectContentService {
           current_assets.find((asset) => asset.path === replace.file_path)!.file_type
       )
         failures.push({
-          source_path: replace.source_path,
+          op: "replace",
+          record,
           message: "Replacement source is invalid or has a different format",
         });
       else {
@@ -378,7 +394,7 @@ export class ProjectContentService {
         files: {
           replaced: replaces.map((row) => ({
             file_path: row.file_path,
-            source_path: row.source_path,
+            source_path: row.original_source_path ?? row.source_path,
             preserved: prepared.preserved.get(row.file_path) ?? 0,
             inherited: prepared.inherited.get(row.file_path) ?? 0,
             contested: (prepared.contested.get(row.file_path) ?? []).map((group) =>
@@ -392,7 +408,7 @@ export class ProjectContentService {
             const paths = new Set(source_entries.map((entry) => entry.file_path));
             const drafts = parsed.file_drafts.filter((file) => paths.has(file.file_path));
             return {
-              source_path: create.source_path,
+              source_path: create.original_source_path ?? create.source_path,
               files: drafts.length,
               items: drafts.reduce((count, file) => count + file.parsed_items.length, 0),
               inherited: [...paths].reduce(
@@ -858,7 +874,7 @@ export class ProjectContentService {
    */
   public async reset_translation(request: JsonRecord): Promise<ProjectWriteResult> {
     const project_path = this.project_path;
-    const mode = String(request["mode"] ?? "").toLowerCase();
+    const mode = read_json_string(request["mode"]).toLowerCase();
     this.assert_no_legacy_fields(request, [
       ...PROJECT_DERIVED_FIELDS,
       "expected_section_revisions",
@@ -1201,7 +1217,7 @@ export class ProjectContentService {
    */
   private normalize_string_list(value: JsonValue | undefined): string[] {
     return Array.isArray(value)
-      ? value.map((item) => String(item)).filter((item) => item !== "")
+      ? value.map((item) => read_json_string(item)).filter((item) => item !== "")
       : [];
   }
 }

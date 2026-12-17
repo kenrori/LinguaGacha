@@ -18,15 +18,21 @@ export const de_de_model_page = {
   },
   title: "Modellverwaltung",
   category: {
-    search: { description: "Integrierte Anbieter für die Websuche" },
-    llm_preset: {
-      description: "In der App integrierte spezialisierte Modellanbieter",
+    search: {
+      description:
+        "Integrierte Anbieter für die Websuche – verleihen AGENT die Fähigkeit, online nach Informationen zu suchen",
     },
-    llm_user: { description: "Allgemeine Modellanbieter, die du selbst verwaltest" },
+    llm_preset: {
+      description: "In der App integrierte spezialisierte Modellanbieter – nutzbar als {USAGES}",
+    },
+    llm_user: {
+      description: "Allgemeine Modellanbieter, die du selbst verwaltest – nutzbar als {USAGES}",
+    },
   },
   action: {
     open_download_page: "Downloadseite öffnen",
     settings: "Einstellungen",
+    docs: "Dokumentation",
     reset: "Zurücksetzen",
     delete: "Löschen",
     delete_model: "Modell löschen",
@@ -77,7 +83,6 @@ export const de_de_model_page = {
     test_failed: "Modelltest fehlgeschlagen. Bitte später erneut versuchen …",
   },
   fields: {
-    docs: { title: "Offizielle Dokumentation" },
     protocol: {
       title: "API-Protokoll",
       description: "Anfrageprotokoll für diesen Anbieter",

@@ -1,4 +1,5 @@
 import { AppContentState } from "@frontend/widgets/app-content-state";
+import { useModalProgressToast } from "@frontend/app/feedback/use-modal-progress-toast";
 import { GodotPackOrderDialog } from "@frontend/features/godot-pack-order/godot-pack-order-dialog";
 import { useEffect, useState, type JSX } from "react";
 import { AppActionDialog, AppConfirmDialog } from "@frontend/widgets/app-alert-dialog";
@@ -25,29 +26,50 @@ export function FilesPage(): JSX.Element {
   const translation_export = useTranslationExport();
   const workbench_state = useWorkbenchPageState();
   const translation_stats = useProjectTranslationStats();
-  const [start_dialog_open, set_start_dialog_open] = useState(false); // 启动选择随页面卸载结束。
-  const [scroll_to_row, set_scroll_to_row] = useState<AppTableScrollTarget>(); // 供引用跳转后将目标行滚入视野
   const { cache_status, entries, apply_table_selection } = workbench_state;
+  useModalProgressToast(
+    cache_status === "idle" || cache_status === "refreshing",
+    t("app.feedback.loading"),
+  );
+  const [opened_scope, set_opened_scope] = useState<string | null>(null); // 启动选择随页面卸载或范围变化结束。
+  const [scroll_to_row, set_scroll_to_row] = useState<AppTableScrollTarget>(); // 供引用跳转后将目标行滚入视野
+  const [handled_lookup_intent, set_handled_lookup_intent] =
+    useState<typeof files_lookup_intent>(null);
+  const lookup_target_exists =
+    files_lookup_intent !== null &&
+    cache_status === "ready" &&
+    entries.some((entry) => entry.file_path === files_lookup_intent.file_path);
+  // 快照就绪后记录滚动目标，随后由 effect 消费定位意图并同步表格选区。
+  if (
+    files_lookup_intent !== null &&
+    files_lookup_intent !== handled_lookup_intent &&
+    cache_status === "ready"
+  ) {
+    set_handled_lookup_intent(files_lookup_intent);
+    if (lookup_target_exists) {
+      const { file_path } = files_lookup_intent;
+      set_scroll_to_row((previous) => ({
+        row_id: file_path,
+        revision: (previous?.revision ?? 0) + 1,
+      }));
+    }
+  }
   // 快照就绪后消费一次性文件定位意图，避免刷新期间误清或选错行。
   useEffect(() => {
     if (!files_lookup_intent || cache_status !== "ready") return;
     clear_files_lookup_intent();
+    if (!lookup_target_exists) return;
     const { file_path } = files_lookup_intent;
-    if (!entries.some((entry) => entry.file_path === file_path)) return;
     apply_table_selection({
       selected_row_ids: [file_path],
       active_row_id: file_path,
       anchor_row_id: file_path,
     });
-    set_scroll_to_row((previous) => ({
-      row_id: file_path,
-      revision: (previous?.revision ?? 0) + 1,
-    }));
   }, [
     files_lookup_intent,
     clear_files_lookup_intent,
     cache_status,
-    entries,
+    lookup_target_exists,
     apply_table_selection,
   ]);
 
@@ -55,20 +77,22 @@ export function FilesPage(): JSX.Element {
     (entry) => entry.file_type === "GENERIC" || entry.file_type === "IMAGE",
   );
   const can_start_translation =
-    workbench_state.cache_status === "ready" &&
+    cache_status === "ready" &&
     !workbench_state.readonly &&
     !batch_task.translation_action_blocked &&
     (requires_agent || workbench_state.entries.some((entry) => entry.progress.total_items > 0));
 
   // 文件刷新、运行占用或工程切换后结束旧选择，避免沿用过期的文件判断。
-  useEffect(() => {
-    set_start_dialog_open(false);
-  }, [can_start_translation, workbench_state.settled_project_path]);
+  const start_dialog_scope = `${can_start_translation ? "1" : "0"}:${workbench_state.settled_project_path}`;
+  if (opened_scope !== null && opened_scope !== start_dialog_scope) {
+    set_opened_scope(null);
+  }
+  const start_dialog_open = opened_scope === start_dialog_scope && can_start_translation;
 
   const agent_action = {
     label: t("app.action.handle_with_agent"),
     onSelect: () => {
-      set_start_dialog_open(false);
+      set_opened_scope(null);
       // 复用首页任务建议，导航只预填草稿，由用户发送。
       navigate_to_agent({
         text: `${t("agent_page.empty.suggestions.translate_full_text")} ${format_agent_reference({ kind: "skill", name: "translation" })}`,
@@ -87,7 +111,12 @@ export function FilesPage(): JSX.Element {
         }}
         on_drop_issue={workbench_state.notify_add_file_drop_issue}
       >
-        {workbench_state.cache_status === "ready" ? (
+        {cache_status === "error" ? (
+          <AppContentState
+            status="error"
+            on_retry={() => void workbench_state.refresh_snapshot()}
+          />
+        ) : (
           <WorkbenchFileTable
             entries={workbench_state.entries}
             scroll_to_row={scroll_to_row}
@@ -100,16 +129,11 @@ export function FilesPage(): JSX.Element {
             on_reset={workbench_state.request_reset_file}
             on_reorder={workbench_state.request_reorder_entries}
           />
-        ) : (
-          <AppContentState
-            status={workbench_state.cache_status === "error" ? "error" : "loading"}
-            on_retry={() => void workbench_state.refresh_snapshot()}
-          />
         )}
       </FileDropZone>
       <WorkbenchCommandBar
         can_start_translation={can_start_translation}
-        on_request_start_translation={() => set_start_dialog_open(true)}
+        on_request_start_translation={() => set_opened_scope(start_dialog_scope)}
         batch_task={batch_task}
         translation_stats={translation_stats}
         can_edit_files={workbench_state.can_edit_files}
@@ -121,7 +145,7 @@ export function FilesPage(): JSX.Element {
         on_delete_selected={workbench_state.request_delete_selected_files}
         on_export_translation={translation_export.request_export}
       />
-      {start_dialog_open && can_start_translation ? (
+      {start_dialog_open ? (
         <AppActionDialog
           open
           description={t(
@@ -135,13 +159,13 @@ export function FilesPage(): JSX.Element {
               : {
                   label: t("workbench_page.dialog.start_translation.translate_directly"),
                   onSelect: () => {
-                    set_start_dialog_open(false);
+                    set_opened_scope(null);
                     void batch_task.request_start_translation();
                   },
                 }
           }
           secondaryAction={requires_agent ? undefined : agent_action}
-          onClose={() => set_start_dialog_open(false)}
+          onClose={() => set_opened_scope(null)}
         />
       ) : null}
       <GodotPackOrderDialog {...workbench_state.godot_pack_order.dialog_props} />

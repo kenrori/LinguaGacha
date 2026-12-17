@@ -95,27 +95,7 @@ export const ko_kr_agent_page = {
     cache_hit_rate: "캐시 적중률",
     context_window: "컨텍스트 창",
   },
-  approval: {
-    manual: "수동 승인",
-    auto: "자동 승인",
-    manual_short: "수동 승인",
-    auto_short: "자동 승인",
-    tooltip: "쓰기 권한 승인 모드",
-    title: "프로젝트 데이터 쓰는 중",
-    summary: {
-      files: "파일 {count}개",
-      items: "항목 데이터 {count}개",
-      glossary: "용어 규칙 {count}개",
-      text_preserve: "텍스트 보호 규칙 {count}개",
-      pre_replacement: "번역 전 치환 규칙 {count}개",
-      post_replacement: "번역 후 치환 규칙 {count}개",
-      knowledge: "프로젝트 지식 {count}개",
-      prompts: "사용자 지정 프롬프트 {count}개",
-    },
-    reject: "거부",
-    allow_once: "이번 쓰기 허용",
-  },
-  decision: {
+  question: {
     remaining: "남은 시간 {time}",
     custom: "사용자 지정",
     custom_placeholder: "답변을 직접 입력하세요 …",
@@ -133,6 +113,7 @@ export const ko_kr_agent_page = {
     send: "전송",
     stop: "중지",
     applying: "프로젝트 변경 사항을 적용 중입니다. 완료될 때까지 중지할 수 없습니다",
+    new_task: "새 작업",
     add_file: "파일 추가",
     common_instructions: "명령",
     continue: "계속",
@@ -154,6 +135,7 @@ export const ko_kr_agent_page = {
   },
   confirm: {
     fork: "이 응답에서 분기하여 새 대화를 만드시겠습니까?",
+    new_task: "새 대화 작업을 시작하고 현재 대화 내용을 지울까요 …?",
     thinking_off: "모델의 생각 기능을 끄면 AGENT의 작업 수행 능력이 크게 저하됩니다. 계속할까요 …?",
   },
   status: {
@@ -182,14 +164,13 @@ export const ko_kr_agent_page = {
   file_saved: "파일을 저장했습니다",
   error: {
     invalid_file_path: "유효하지 않은 파일 경로 …",
-    decision: "결정을 제출하지 못했습니다. 다시 시도해 주세요 …",
+    question: "결정을 제출하지 못했습니다. 다시 시도해 주세요 …",
     restore: "세션을 복원하지 못했습니다. 다시 시도해 주세요 …",
     connection: "연결이 끊어졌습니다. 재연결을 기다리고 있습니다 …",
     send: "전송하지 못했습니다. 초안은 보관되어 있습니다 …",
     continue: "계속하지 못했습니다. 다시 시도해 주세요 …",
     queue_send: "메시지를 즉시 전송하지 못했습니다. 대기열에 보관되어 있습니다 …",
     stop: "중지하지 못했습니다. 다시 시도해 주세요 …",
-    approval_mode: "쓰기 승인 모드를 변경하지 못했습니다. 다시 시도해 주세요 …",
     compact: "컨텍스트를 압축하지 못했습니다. 다시 시도해 주세요 …",
   },
   unavailable: {
@@ -221,9 +202,24 @@ export const ko_kr_agent_page = {
       b: "따, 딱히 부끄러운 거 아니거든!",
       c: "또 찌르면 진짜 삐질 거야!",
     },
+    bump: {
+      a: "아야~",
+      b: "으악, 머리 부딪힐 뻔했잖아!",
+      c: "살살 던져 줘, Aibō~",
+    },
     dizzy: {
       a: "으으… 어지러워…",
       b: "Aibō, 너무 높은 데서 놨잖아!",
+    },
+    working: {
+      a: "음… 어떻게 처리할지 고민 중이야~",
+      b: "열심히 진행하고 있어, 잠깐만 기다려 줘~",
+      c: "서두르지 마, Aibō, 나한테 맡겨~",
+    },
+    batch_working: {
+      a: "풀파워로 번역 중이야!",
+      b: "하나씩 차근차근 진행 중~",
+      c: "흥, 이 정도 일괄 번역쯤이야 식은 죽 먹기지!",
     },
     tips: {
       search_model: {

@@ -1,4 +1,4 @@
-import { is_json_record, type JsonRecord } from "../../domain/json";
+import { is_json_record, read_json_string, type JsonRecord } from "../../domain/json";
 import { normalizeLiteralText } from "../text/literal-matcher";
 
 const QUALITY_RULE_IMPORT_RULE_TYPES = [
@@ -44,30 +44,6 @@ export type QualityRuleImportPreview = {
   skip_entries: JsonRecord[];
   overwrite_entries: JsonRecord[];
 };
-
-export type QualityRuleDuplicateGroup = {
-  key: string;
-  indexes: number[];
-};
-
-/**
- * 按导入/GUI 的同一 key 规则找出现有列表内部重复项，供只读结构分析复用。
- */
-export function collect_quality_rule_duplicate_groups(args: {
-  rule_type: QualityRuleImportRuleType;
-  entries: JsonRecord[];
-}): QualityRuleDuplicateGroup[] {
-  return build_duplicate_key_groups({
-    rule_type: args.rule_type,
-    existing: args.entries,
-    incoming: [],
-  })
-    .filter((group) => group.existing_items.length > 1)
-    .map((group) => ({
-      key: group.key,
-      indexes: group.existing_items.map((item) => item.index),
-    }));
-}
 
 type QualityRuleImportItem = {
   index: number;
@@ -157,7 +133,7 @@ function ingest_import_rows(
     }
 
     const entry = normalize_quality_rule_import_entry(raw_entry);
-    if (String(entry["src"] ?? "") === "") {
+    if (read_json_string(entry["src"]) === "") {
       return [];
     }
 
@@ -165,7 +141,7 @@ function ingest_import_rows(
       {
         index,
         entry,
-        identity: build_pattern_identity(rule_type, entry),
+        identity: quality_rule_pattern_key(rule_type, entry),
         order: options.order_offset + index,
       },
     ];
@@ -284,8 +260,8 @@ function normalize_quality_rule_import_entry(entry: JsonRecord): JsonRecord {
   return {
     ...entry,
     src: normalize_quality_rule_import_src(entry["src"]),
-    dst: String(entry["dst"] ?? "").trim(),
-    info: String(entry["info"] ?? "").trim(),
+    dst: read_json_string(entry["dst"]).trim(),
+    info: read_json_string(entry["info"]).trim(),
     regex: Boolean(entry["regex"] ?? false),
     case_sensitive: Boolean(entry["case_sensitive"] ?? false),
   };
@@ -303,16 +279,19 @@ function get_overwrite_fields(rule_type: QualityRuleImportRuleType) {
 /** 按规则类型读取供重复分类使用的目标文本。 */
 function read_target_text(rule_type: QualityRuleImportRuleType, entry: JsonRecord): string {
   const field = rule_type === "TEXT_PRESERVE" ? "info" : "dst";
-  return String(entry[field] ?? "").trim();
+  return read_json_string(entry[field]).trim();
 }
 
 /** 读取并裁去比较字段的首尾空白。 */
 function read_text(record: JsonRecord, field: string): string {
-  return String(record[field] ?? "").trim();
+  return read_json_string(record[field]).trim();
 }
 
 /** 判重沿用正则和大小写语义，字面量按匹配规则归一。 */
-function build_pattern_identity(rule_type: QualityRuleImportRuleType, entry: JsonRecord): string {
+export function quality_rule_pattern_key(
+  rule_type: QualityRuleImportRuleType,
+  entry: JsonRecord,
+): string {
   const src = read_text(entry, "src");
   if (rule_type === "TEXT_PRESERVE") return JSON.stringify(["regex", false, src]);
   const regex = rule_type !== "GLOSSARY" && Boolean(entry["regex"]);

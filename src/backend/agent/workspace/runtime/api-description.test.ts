@@ -14,15 +14,19 @@ ws.setDoing(null);
 ws.setDoing(1);
 // @ts-expect-error 清空必须显式传入 null。
 ws.setDoing();
-ws.emitImage("work/detail.png", { maxEdge: 3840 });
-// @ts-expect-error 尺寸使用数字。
-ws.emitImage("work/detail.png", { maxEdge: "3840" });
+// @ts-expect-error emitImage 不接受额外选项参数。
+ws.emitImage("work/detail.png", { maxEdge: 1600 });
       const itemsPath: string = ws.contract.datasets.items.path;
       // @ts-expect-error 工作区契约不再公开磁盘参考文档。
       ws.contract.datasets.items.reference;
 const skillDirectory: string = ws.userSkillDirectory;
 const fontsDirectory: string = ws.fontsDirectory;
 const modelsDirectory: string = ws.modelsDirectory;
+const meta: unknown = await ws.readDataset("project_meta");
+for await (const _item of ws.iterDataset("items")) break;
+const written: number = await ws.writeChanges("items", "updates", [], { append: true });
+const skillRoot: string = ws.skillPath("demo");
+const skillFile: string = ws.skillPath("demo", "scripts/tool.py");
 const releaseGpu: () => Promise<void> = await ws.acquireResource("gpu");
 const releaseModels: () => Promise<void> = await ws.acquireResource("models");
 await releaseGpu();

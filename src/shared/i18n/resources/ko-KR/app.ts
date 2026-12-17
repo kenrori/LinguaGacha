@@ -18,7 +18,7 @@ export const ko_kr_app = {
   model: {
     catalog_updated: "모델 데이터베이스가 업데이트되었습니다",
     antigravity_risk_notice:
-      "앱은 ACP 프로토콜을 통해 로컬 Antigravity CLI를 직접 호출합니다 …\nGoogle 서비스 약관을 완전히 준수하여 구현되었으며 리버스 엔지니어링이나 인젝션은 전혀 없습니다 …\n다만 오탐 등의 가능성을 고려하면 LinguaGacha가 반드시 안전하다고 보장할 수는 없습니다 …\n걱정되면 쓰지 마세요. 쓰기로 했다면 걱정 마세요 …!",
+      "ACP 프로토콜을 통해 로컬 Antigravity CLI를 직접 호출하며, 이는 Google 서비스 약관 요구 사항을 완전히 준수하지만 오탐 등의 가능성을 고려하면 반드시 안전하다고 보장할 수는 없습니다 …\nAntigravity 모델을 <translation>번역 모델</translation>로 설정하지 않는 것을 강력히 권장합니다 …!\n걱정되면 쓰지 마세요. 쓰기로 했다면 걱정 마세요 …!",
     group: { search: "검색 공급자", llm_preset: "프리셋 공급자", llm_user: "내 공급자" },
     usage: {
       agent_search: "검색 모델",
@@ -31,8 +31,9 @@ export const ko_kr_app = {
       agent_batch_translation_description:
         "일괄 번역에 사용하는 모델입니다. 주 모델이 사용 시점을 판단합니다.",
       agent_media_description:
-        "오디오 및 비디오 인식에 사용하는 모델입니다. 주 모델이 사용 시점을 판단합니다.\n대부분의 모델은 오디오 및 비디오 입력을 지원하지 않으므로 gemini와 doubao-seed-lite를 권장합니다.",
+        "오디오 및 비디오 인식에 사용하는 모델입니다. 주 모델이 사용 시점을 판단합니다.\n대부분의 모델은 오디오 및 비디오 입력을 지원하지 않으므로 Google Gemini 시리즈를 권장합니다.",
       follow: "주 모델 따르기",
+      unset: "설정되지 않음",
     },
     selection: {
       label: "모델 선택",
@@ -81,6 +82,7 @@ export const ko_kr_app = {
     name_required: "이름을 입력하세요",
     invalid_file_name: "파일 이름에 사용할 수 없는 문자가 포함되어 있습니다 …",
     activate_link: "링크를 처리하지 못했습니다 …",
+    loading: "불러오는 중 …",
     load_failed: "불러오기 실패 …",
     refresh_failed: "새로 고침 실패 …",
     query_failed: "조회 실패 …",
@@ -186,12 +188,10 @@ export const ko_kr_app = {
     workbench: "워크벤치",
     quality: "번역 품질",
     more: "더 보기",
-    close_chat: "대화 닫기",
-    close_chat_confirm: "대화를 닫을까요 …?",
     reveal_path: "폴더에서 보기",
     remove_recent: "목록에서 제거",
     remove_confirm: "프로젝트를 닫고 최근 목록에서 제거할까요 …?",
-    close_busy: "프로젝트 작업이 진행 중입니다",
+    project_busy: "프로젝트 작업이 진행 중입니다",
     files: "파일",
   },
   navigation_action: {

@@ -91,27 +91,7 @@ export const zh_cn_agent_page = {
     cache_hit_rate: "缓存命中率",
     context_window: "上下文窗口",
   },
-  approval: {
-    manual: "手动批准",
-    auto: "自动批准",
-    manual_short: "手动批准",
-    auto_short: "自动批准",
-    tooltip: "写入权限审批模式",
-    title: "正在写入工程数据",
-    summary: {
-      files: "文件 {count} 个",
-      items: "条目数据 {count} 条",
-      glossary: "术语规则 {count} 条",
-      text_preserve: "文本保护规则 {count} 条",
-      pre_replacement: "译前替换规则 {count} 条",
-      post_replacement: "译后替换规则 {count} 条",
-      knowledge: "工程知识 {count} 篇",
-      prompts: "自定义提示词 {count} 条",
-    },
-    reject: "拒绝",
-    allow_once: "允许本次写入",
-  },
-  decision: {
+  question: {
     remaining: "剩余时间 {time}",
     custom: "自定义",
     custom_placeholder: "输入自定义答案 …",
@@ -129,6 +109,7 @@ export const zh_cn_agent_page = {
     send: "发送",
     stop: "停止",
     applying: "正在应用工程修改，完成前不可停止",
+    new_task: "新任务",
     add_file: "添加文件",
     common_instructions: "指令",
     continue: "继续",
@@ -146,6 +127,7 @@ export const zh_cn_agent_page = {
   },
   confirm: {
     fork: "是否确认从此回复处分叉创建新对话？",
+    new_task: "是否确认开始新的对话任务并清空当前对话内容 …?",
     thinking_off: "模型思考关闭时 AGENT 任务智能会显著下降，是否确认继续执行 …?",
   },
   status: {
@@ -171,14 +153,13 @@ export const zh_cn_agent_page = {
   file_saved: "文件已保存",
   error: {
     invalid_file_path: "无效的文件路径 …",
-    decision: "决定提交失败 …",
+    question: "决定提交失败 …",
     restore: "会话恢复失败 …",
     connection: "连接中断，正在等待重连 …",
     send: "发送失败 …",
     continue: "继续失败 …",
     queue_send: "立即发送消息失败 …",
     stop: "停止失败 …",
-    approval_mode: "写入请求审批模式更新失败 …",
     compact: "上下文压缩失败 …",
   },
   unavailable: {
@@ -210,9 +191,24 @@ export const zh_cn_agent_page = {
       b: "才、才没有在害羞呢！",
       c: "再戳我就不理你了哼！",
     },
+    bump: {
+      a: "哎呀～",
+      b: "哇，差点撞到头啦！",
+      c: "轻点扔人家嘛，搭档～",
+    },
     dizzy: {
       a: "呜…晕乎乎的…",
       b: "搭档放手也太狠了吧！",
+    },
+    working: {
+      a: "嗯…让我想想怎么处理更好～",
+      b: "正在认真推进，稍等一下哦～",
+      c: "别急嘛，搭档，交给我吧～",
+    },
+    batch_working: {
+      a: "火力全开翻译中！",
+      b: "一条接一条，稳步推进中～",
+      c: "哼哼，这点批量小意思啦！",
     },
     tips: {
       search_model: {

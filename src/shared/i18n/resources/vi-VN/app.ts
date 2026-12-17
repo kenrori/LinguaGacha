@@ -18,7 +18,7 @@ export const vi_vn_app = {
   model: {
     catalog_updated: "Đã cập nhật cơ sở dữ liệu mô hình",
     antigravity_risk_notice:
-      "Ứng dụng gọi trực tiếp Antigravity CLI cục bộ qua ACP …\nHoàn toàn tuân thủ Điều khoản dịch vụ của Google, không dịch ngược hay chèn mã …\nTuy nhiên, do có khả năng bị nhận diện nhầm, LinguaGacha không thể đảm bảo an toàn tuyệt đối …\nNếu lo lắng thì đừng dùng. Đã dùng thì cứ yên tâm …!",
+      "Gọi trực tiếp Antigravity CLI cục bộ qua ACP, điều này hoàn toàn tuân thủ các yêu cầu trong Điều khoản dịch vụ của Google, nhưng do có khả năng bị nhận diện nhầm, chúng tôi không thể đảm bảo hoàn toàn an toàn …\nChúng tôi đặc biệt khuyến nghị không đặt mô hình Antigravity làm <translation>mô hình dịch</translation> …!\nNếu lo lắng thì đừng dùng. Đã dùng thì cứ yên tâm …!",
     group: {
       search: "Nhà cung cấp tìm kiếm",
       llm_preset: "Nhà cung cấp có sẵn",
@@ -35,8 +35,9 @@ export const vi_vn_app = {
       agent_batch_translation_description:
         "Mô hình dùng để dịch hàng loạt. Mô hình chính sẽ quyết định khi nào dùng.",
       agent_media_description:
-        "Mô hình dùng cho âm thanh và video. Mô hình chính sẽ quyết định khi nào dùng.\nPhần lớn mô hình không nhận âm thanh hoặc video, hãy thử gemini hoặc doubao-seed-lite.",
+        "Mô hình dùng cho âm thanh và video. Mô hình chính sẽ quyết định khi nào dùng.\nPhần lớn mô hình không nhận âm thanh hoặc video, khuyến nghị dùng dòng Google Gemini.",
       follow: "Theo mô hình chính",
+      unset: "Chưa đặt",
     },
     selection: {
       label: "Chọn mô hình",
@@ -45,11 +46,11 @@ export const vi_vn_app = {
     thinking_level: {
       default: "Giữ mặc định",
       default_description: "Không gửi mức suy nghĩ, dùng thiết lập mặc định của nền tảng",
-      off: "Tắt",
-      low: "Thấp",
-      medium: "Vừa",
-      high: "Cao",
-      xhigh: "Rất cao",
+      off: "Off",
+      low: "Low",
+      medium: "Medium",
+      high: "High",
+      xhigh: "Extra High",
       max: "MAX",
     },
   },
@@ -85,6 +86,7 @@ export const vi_vn_app = {
     name_required: "Hãy nhập tên",
     invalid_file_name: "Tên tệp chứa ký tự không hợp lệ …",
     activate_link: "Không xử lý được liên kết …",
+    loading: "Đang tải …",
     load_failed: "Tải thất bại …",
     refresh_failed: "Làm mới thất bại …",
     query_failed: "Truy vấn thất bại …",
@@ -144,13 +146,13 @@ export const vi_vn_app = {
   },
   toggle: {
     option: {
-      disabled: "TẮT",
-      enabled: "BẬT",
+      disabled: "OFF",
+      enabled: "ON",
     },
   },
   state: {
-    disabled: "TẮT",
-    enabled: "BẬT",
+    disabled: "OFF",
+    enabled: "ON",
   },
   editor: {
     line_wrap: "Tự xuống dòng",
@@ -191,12 +193,10 @@ export const vi_vn_app = {
     workbench: "Bàn làm việc",
     quality: "Chất lượng",
     more: "Thêm",
-    close_chat: "Đóng cuộc trò chuyện",
-    close_chat_confirm: "Xác nhận đóng cuộc trò chuyện …?",
     reveal_path: "Mở trong thư mục",
     remove_recent: "Xóa khỏi danh sách",
     remove_confirm: "Xác nhận đóng dự án này và xóa khỏi danh sách gần đây …?",
-    close_busy: "Đang có thao tác dự án chạy",
+    project_busy: "Đang có thao tác dự án chạy",
     files: "Tệp",
   },
   navigation_action: {
@@ -246,7 +246,7 @@ export const vi_vn_app = {
       check_failed:
         "Không kiểm tra được tệp dự án hoặc cảnh báo hiệu đính. Hãy kiểm tra lại hoặc giao cho AGENT xử lý …",
       warning_description:
-        "Phát hiện {COUNT} cảnh báo hiệu đính. Cảnh báo không hẳn là lỗi, nhưng nên cho AGENT rà soát tự động ít nhất một lần trước. Tiếp tục …?",
+        "Phát hiện {COUNT} cảnh báo hiệu đính. Cảnh báo không hẳn là lỗi, nhưng nên cho AGENT rà soát tự động ít nhất một lần trước. Xác nhận tiếp tục …?",
       retry_check: "Kiểm tra lại",
       export_supported: "Chỉ xuất tệp được hỗ trợ",
       export_directly: "Xuất trực tiếp",
@@ -291,7 +291,7 @@ export const vi_vn_app = {
     renderer: {
       main_frame_load_failed: "Renderer tải khung chính thất bại …",
       process_exited: "Tiến trình Renderer đã thoát …",
-      reported_error: "Renderer ghi nhận lỗi trạng thái giao diện …",
+      reported_error: "Renderer ghi nhận lỗi khi chạy giao diện …",
       subframe_load_failed: "Renderer tải khung con thất bại …",
       window_unresponsive: "Cửa sổ không phản hồi …",
     },

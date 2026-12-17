@@ -18,15 +18,19 @@ export const en_us_model_page = {
   },
   title: "Model management",
   category: {
-    search: { description: "Built-in web search providers" },
-    llm_preset: {
-      description: "Specialized model providers built into the app",
+    search: {
+      description:
+        "Built-in web search providers, giving AGENT the ability to search for information online",
     },
-    llm_user: { description: "General-purpose model providers you manage" },
+    llm_preset: {
+      description: "Specialized model providers built into the app, usable as {USAGES}",
+    },
+    llm_user: { description: "General-purpose model providers you manage, usable as {USAGES}" },
   },
   action: {
     open_download_page: "Open download page",
     settings: "Settings",
+    docs: "Docs",
     reset: "Reset",
     delete: "Delete",
     delete_model: "Delete model",
@@ -75,7 +79,6 @@ export const en_us_model_page = {
     test_failed: "Failed to test the model. Please try again later …",
   },
   fields: {
-    docs: { title: "Official documentation" },
     protocol: {
       title: "API protocol",
       description: "Request protocol used by this provider",

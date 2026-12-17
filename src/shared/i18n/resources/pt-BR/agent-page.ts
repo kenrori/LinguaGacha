@@ -95,27 +95,7 @@ export const pt_br_agent_page = {
     cache_hit_rate: "Taxa de acerto de cache",
     context_window: "Janela de contexto",
   },
-  approval: {
-    manual: "Aprovação manual",
-    auto: "Aprovação automática",
-    manual_short: "Manual",
-    auto_short: "Auto",
-    tooltip: "Modo de aprovação de permissão de escrita",
-    title: "Escrevendo dados do projeto",
-    summary: {
-      files: "{count} arquivos",
-      items: "Dados de entradas: {count} entradas",
-      glossary: "{count} regras de glossário",
-      text_preserve: "{count} regras de preservação de texto",
-      pre_replacement: "{count} regras de pré-substituição",
-      post_replacement: "{count} regras de pós-substituição",
-      knowledge: "Conhecimento do projeto: {count} documentos",
-      prompts: "{count} prompts personalizados",
-    },
-    reject: "Rejeitar",
-    allow_once: "Permitir esta escrita",
-  },
-  decision: {
+  question: {
     remaining: "{time} restantes",
     custom: "Personalizado",
     custom_placeholder: "Digite uma resposta personalizada …",
@@ -133,6 +113,7 @@ export const pt_br_agent_page = {
     send: "Enviar",
     stop: "Parar",
     applying: "Aplicando alterações do projeto; isso não pode ser interrompido até a conclusão",
+    new_task: "Nova tarefa",
     add_file: "Arquivos",
     common_instructions: "Instruções",
     continue: "Continuar",
@@ -154,6 +135,7 @@ export const pt_br_agent_page = {
   },
   confirm: {
     fork: "Criar uma nova conversa bifurcando a partir desta resposta?",
+    new_task: "Confirma iniciar uma nova tarefa de conversa e limpar a conversa atual …?",
     thinking_off:
       "A inteligência do AGENT nas tarefas cai significativamente com o raciocínio do modelo desativado. Confirma continuar …?",
   },
@@ -183,14 +165,13 @@ export const pt_br_agent_page = {
   file_saved: "Arquivo salvo",
   error: {
     invalid_file_path: "Caminho de arquivo inválido …",
-    decision: "Não foi possível enviar sua decisão. Tente novamente …",
+    question: "Não foi possível enviar sua decisão. Tente novamente …",
     restore: "A sessão não pôde ser restaurada. Tente novamente …",
     connection: "Conexão interrompida. Aguardando reconexão …",
     send: "A mensagem não pôde ser enviada. Seu rascunho foi preservado …",
     continue: "A tarefa não pôde continuar. Tente novamente …",
     queue_send: "A mensagem não pôde ser enviada agora. Permanece na fila …",
     stop: "A tarefa não pôde ser interrompida. Tente novamente …",
-    approval_mode: "Não foi possível atualizar o modo de aprovação de escrita. Tente novamente …",
     compact: "O contexto não pôde ser compactado. Tente novamente …",
   },
   unavailable: {
@@ -222,9 +203,24 @@ export const pt_br_agent_page = {
       b: "N-não estou corando!",
       c: "Cutuca de novo que eu fico de mal!",
     },
+    bump: {
+      a: "Aia~",
+      b: "Opa, quase bati a cabeça!",
+      c: "Me joga mais devagar, Aibō~",
+    },
     dizzy: {
       a: "Ufa… tudo está girando…",
       b: "Aibō, isso foi alto demais!",
+    },
+    working: {
+      a: "Hmm… deixa eu pensar no melhor jeito~",
+      b: "Estou cuidando disso direitinho, só um instante~",
+      c: "Sem pressa, Aibō, deixa comigo~",
+    },
+    batch_working: {
+      a: "Traduzindo a todo vapor!",
+      b: "Um por um, avançando firme~",
+      c: "Humpf, um lote desses é moleza!",
     },
     tips: {
       search_model: {

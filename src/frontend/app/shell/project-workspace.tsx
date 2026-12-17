@@ -117,7 +117,7 @@ function get_workspace_tool_groups({
 }
 
 /** 按工作区自身宽度决定功能块是否常驻展开；首帧同步定态，避免切换工程时重放过渡动画。 */
-function use_tools_docked(workspace_ref: RefObject<HTMLDivElement | null>): {
+function useToolsDocked(workspace_ref: RefObject<HTMLDivElement | null>): {
   docked: boolean;
   animated: boolean;
 } {
@@ -164,10 +164,11 @@ export function ProjectWorkspace({
     workbench: null,
     quality: null,
   });
-  const [left, set_left] = useState<HTMLDivElement | null>(null);
+  // 等顶栏节点就绪再挂载，避免首帧把标签渲染在对话面板内。
+  const [tab_host, set_tab_host] = useState<HTMLDivElement | null>(null);
   const [open_group, set_open_group] = useState<WorkspaceToolGroupId | null>(null);
   const [prefilter_field, set_prefilter_field] = useState<ProjectPrefilterSettingKey | null>(null);
-  const { docked, animated } = use_tools_docked(workspace_ref);
+  const { docked, animated } = useToolsDocked(workspace_ref);
   const FeaturePage = selected === "agent" ? null : SCREEN_REGISTRY[selected].component;
   const { projects } = useRuntimeSnapshot();
   // 确认框打开期间也会收到工程占用变化，入口和提交动作共用同一判断。
@@ -175,9 +176,9 @@ export function ProjectWorkspace({
   const project_settings: ProjectSettings = project.snapshot.settings ?? DEFAULT_PROJECT_SETTINGS;
 
   // 跨入宽态后清空临时浮层开关，使后续缩窄回临界值以下时菜单一并收起。
-  useEffect(() => {
-    if (docked) set_open_group(null);
-  }, [docked]);
+  if (docked && open_group !== null) {
+    set_open_group(null);
+  }
 
   // 窄态浮层展开期间响应外部点击与 Esc 收起，不干扰宽态常驻卡片。
   useEffect(() => {
@@ -216,11 +217,7 @@ export function ProjectWorkspace({
       data-tools-animated={animated || undefined}
     >
       <div className="project-workspace__toolbar">
-        <div
-          className="project-workspace__chat-tabs"
-          ref={set_left}
-          data-active={selected === "agent"}
-        />
+        <div className="project-workspace__chat-tabs" ref={set_tab_host} />
         <div ref={tools_anchor_ref} className="project-workspace__tools-anchor">
           {get_workspace_tool_groups(project.snapshot).map((group) => (
             <WorkspaceToolGroup
@@ -261,7 +258,7 @@ export function ProjectWorkspace({
       <div className="project-workspace__content">
         <div className="project-workspace__panel" hidden={selected !== "agent"}>
           <AgentChatStoreContext value={project.agentChat}>
-            <AgentPage tabHost={left} active={selected === "agent"} />
+            {tab_host && <AgentPage tabHost={tab_host} active={selected === "agent"} />}
           </AgentChatStoreContext>
         </div>
         {FeaturePage !== null && (
