@@ -76,24 +76,27 @@
     - Cấp quyền thực thi bằng `chmod +x LinguaGacha*.AppImage`
     - Chạy `./LinguaGacha*.AppImage`
     </details>
-- Chuẩn bị một API mô hình AI đáng tin cậy, ví dụ như [ [DeepSeek](https://github.com/neavo/LinguaGacha/wiki/DeepSeekEN) ]
+- Chuẩn bị một API mô hình AI đáng tin cậy, ví dụ như [ [DeepSeek](docs/HUONG_DAN_VI.md#m83) ]
 - Mở ứng dụng, kéo `tệp hoặc thư mục cần dịch` vào ô nhập của `AGENT` rồi nhấn Enter!
 
 ## 📝 Hướng dẫn sử dụng
+
+**[Mở cẩm nang tiếng Việt · 22 chủ đề](docs/HUONG_DAN_VI.md)**
+
 - **Bắt đầu**
-  - [Hướng dẫn cơ bản](https://github.com/neavo/LinguaGacha/wiki/BasicTutorialEN)　`👈 Hướng dẫn từng bước, người mới nên đọc`
-  - [Quản lý mô hình](https://github.com/neavo/LinguaGacha/wiki/ModelManagementEN)　　[DeepSeek](https://github.com/neavo/LinguaGacha/wiki/DeepSeekEN)　　[Định dạng tệp được hỗ trợ](https://github.com/neavo/LinguaGacha/wiki/SupportedFileFormatEN)
+  - [Hướng dẫn cơ bản](docs/HUONG_DAN_VI.md#m81)　`👈 Hướng dẫn từng bước, người mới nên đọc`
+  - [Quản lý mô hình](docs/HUONG_DAN_VI.md#m82)　　[DeepSeek](docs/HUONG_DAN_VI.md#m83)　　[Định dạng tệp được hỗ trợ](docs/HUONG_DAN_VI.md#m84)
 - **Tính năng**
-  - [AGENT](https://github.com/neavo/LinguaGacha/wiki/AgentEN)　　[Hiệu đính](https://github.com/neavo/LinguaGacha/wiki/ProofreadingEN)　　[Thuật ngữ](https://github.com/neavo/LinguaGacha/wiki/GlossaryEN)　　[Bảo vệ văn bản](https://github.com/neavo/LinguaGacha/wiki/TextPreserveEN)　　[Thay thế văn bản](https://github.com/neavo/LinguaGacha/wiki/ReplacementEN)
-  - [Prompt tùy chỉnh](https://github.com/neavo/LinguaGacha/wiki/CustomPromptEN)　　[Cài đặt chức năng](https://github.com/neavo/LinguaGacha/wiki/SettingsEN)　　[Tối ưu MTool](https://github.com/neavo/LinguaGacha/wiki/MToolOptimizerEN)　　[Chế độ CLI](https://github.com/neavo/LinguaGacha/wiki/CLIModeEN)　　[Tính năng nâng cao](https://github.com/neavo/LinguaGacha/wiki/AdvancedFeaturesEN)
+  - [AGENT](docs/HUONG_DAN_VI.md#m86)　　[Hiệu đính](docs/HUONG_DAN_VI.md#m87)　　[Thuật ngữ](docs/HUONG_DAN_VI.md#m88)　　[Bảo vệ văn bản](docs/HUONG_DAN_VI.md#m89)　　[Thay thế văn bản](docs/HUONG_DAN_VI.md#m90)
+  - [Prompt tùy chỉnh](docs/HUONG_DAN_VI.md#m91)　　[Cài đặt chức năng](docs/HUONG_DAN_VI.md#m92)　　[Tối ưu MTool](docs/HUONG_DAN_VI.md#m93)　　[Chế độ CLI](docs/HUONG_DAN_VI.md#m94)　　[Tính năng nâng cao](docs/HUONG_DAN_VI.md#m95)
 - **Thực hành tốt nhất**
-  - [Thực hành tốt nhất để dịch Âm thanh & Video chất lượng cao](https://github.com/neavo/LinguaGacha/wiki/MediaEN)
-  - [Thực hành tốt nhất để dịch Truyện tranh & Hình ảnh chất lượng cao](https://github.com/neavo/LinguaGacha/wiki/ImageEN)
-  - [Thực hành tốt nhất để dịch game Godot Engine](https://github.com/neavo/LinguaGacha/wiki/BestPracticeForGodotEN)
-  - [Thực hành tốt nhất để dịch game RenPy Engine](https://github.com/neavo/LinguaGacha/wiki/BestPracticeForRenPyEN)
-  - [Thực hành tốt nhất để dịch game Tyrano Engine](https://github.com/neavo/LinguaGacha/wiki/BestPracticeForTyranoEN)
-  - [Thực hành tốt nhất để dịch game WOLFRPG Engine](https://github.com/neavo/LinguaGacha/wiki/BestPracticeForWOLFRPGEN)
-  - [Thực hành tốt nhất để dịch game RPGMAKER Engine](https://github.com/neavo/LinguaGacha/wiki/BestPracticeForRPGMakerEN)
+  - [Thực hành tốt nhất để dịch Âm thanh & Video chất lượng cao](docs/HUONG_DAN_VI.md#m96)
+  - [Thực hành tốt nhất để dịch Truyện tranh & Hình ảnh chất lượng cao](docs/HUONG_DAN_VI.md#m97)
+  - [Thực hành tốt nhất để dịch game Godot Engine](docs/HUONG_DAN_VI.md#m98)
+  - [Thực hành tốt nhất để dịch game RenPy Engine](docs/HUONG_DAN_VI.md#m99)
+  - [Thực hành tốt nhất để dịch game Tyrano Engine](docs/HUONG_DAN_VI.md#m100)
+  - [Thực hành tốt nhất để dịch game WOLFRPG Engine](docs/HUONG_DAN_VI.md#m101)
+  - [Thực hành tốt nhất để dịch game RPGMAKER Engine](docs/HUONG_DAN_VI.md#m102)
 - Bạn có thể xem thêm chi tiết từng tính năng trên [Wiki](https://github.com/neavo/LinguaGacha/wiki)
 
 ## 📅 Cập nhật gần đây
@@ -108,10 +111,10 @@
 
 ## ❓ Câu hỏi thường gặp
 - Có thể dịch mà không dùng `AGENT` không\
-  Với các định dạng có sẵn như tệp văn bản và phụ đề, bạn có thể dịch hàng loạt trực tiếp trong `Bàn làm việc` hoặc dùng dòng lệnh. [Xem các bước](https://github.com/neavo/LinguaGacha/wiki/FAQEN#-can-i-translate-without-agent)
+  Với các định dạng có sẵn như tệp văn bản và phụ đề, bạn có thể dịch hàng loạt trực tiếp trong `Bàn làm việc` hoặc dùng dòng lệnh. [Xem các bước](docs/HUONG_DAN_VI.md#m85)
 
 - Có thể giữ lại bản dịch đã có sau khi game hoặc tệp cập nhật không\
-  Trong dự án cũ, hãy dùng `Cập nhật tệp` trong `AGENT` để giữ lại các bản dịch đã hoàn thành, rồi dịch phần nội dung mới hoặc thay đổi. [Xem các bước](https://github.com/neavo/LinguaGacha/wiki/FAQEN#-can-i-keep-existing-translations-after-a-game-or-file-update)
+  Trong dự án cũ, hãy dùng `Cập nhật tệp` trong `AGENT` để giữ lại các bản dịch đã hoàn thành, rồi dịch phần nội dung mới hoặc thay đổi. [Xem các bước](docs/HUONG_DAN_VI.md#m85)
 
 ## 😥 Hỗ trợ & Phản hồi
 - Nhật ký khi chạy được lưu trong thư mục `log`
